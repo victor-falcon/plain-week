@@ -1,6 +1,7 @@
 <?php
 
 use App\Agents\AgentAccess;
+use App\Enums\TaskColor;
 use App\Models\User;
 use App\Support\AppVersion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -81,6 +82,14 @@ test('get_profile returns the label names the user gave their colors', function 
         ->and($labels['mango'])->toBe(['color' => 'mango', 'name' => 'Deep work', 'custom' => true])
         ->and($labels['pink'])->toBe(['color' => 'pink', 'name' => 'Pink', 'custom' => false])
         ->and($labels['green'])->toBe(['color' => 'green', 'name' => 'Green', 'custom' => false]);
+});
+
+test('the default label names match the client\'s English color names', function () {
+    $strings = file_get_contents(resource_path('js/lang/en/planner.ts'));
+
+    foreach (TaskColor::cases() as $color) {
+        expect($strings)->toContain("'planner.color".ucfirst($color->value)."': '{$color->defaultName()}'");
+    }
 });
 
 test('get_profile and the color parameter point the agent at the label names', function () {

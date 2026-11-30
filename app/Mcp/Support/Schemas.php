@@ -34,7 +34,7 @@ final class Schemas
 
     public static function color(JsonSchema $schema): Type
     {
-        return $schema->string()->enum(array_column(TaskColor::cases(), 'value'))->description('Task color; `none` for no color. The user may refer to colors by their label names ("Personal"); see `labels` in `get_profile` for which color each name is.');
+        return $schema->string()->enum(array_column(TaskColor::cases(), 'value'))->description('Task color; `none` for no color. The user may refer to colors by their label names ("Personal"); see `labels` in `get_profile` for which color each name is, and pass that color value, never the name.');
     }
 
     public static function time(JsonSchema $schema): Type

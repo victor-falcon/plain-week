@@ -3,7 +3,6 @@
 namespace App\Mcp\Support;
 
 use App\Enums\TaskColor;
-use App\Models\TaskLabel;
 use App\Models\User;
 
 /**
@@ -29,10 +28,11 @@ final class Labels
     public function all(): array
     {
         $labels = [];
+        $names = $this->customNames();
 
         foreach (TaskColor::cases() as $color) {
             if ($color->isLabel()) {
-                $custom = $this->customNames()[$color->value] ?? null;
+                $custom = $names[$color->value] ?? null;
                 $labels[] = ['color' => $color->value, 'name' => $custom ?? $color->defaultName(), 'custom' => $custom !== null];
             }
         }
@@ -66,7 +66,6 @@ final class Labels
         $this->custom = [];
 
         foreach ($this->user->taskLabels()->get() as $label) {
-            /** @var TaskLabel $label */
             // Trimmed and with single spaces, like the client's `normalizeLabelName`; empty means the default name.
             $name = trim((string) preg_replace('/\s+/u', ' ', $label->name));
 
