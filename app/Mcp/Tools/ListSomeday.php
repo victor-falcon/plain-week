@@ -38,7 +38,7 @@ class ListSomeday extends ReadTool
         $shown = array_values(array_filter($items, fn (PlannerItem $item) => $includeArchived || ! self::isArchived($item, $weekStart)));
 
         return [
-            'tasks' => TaskOutput::items($shown),
+            'tasks' => TaskOutput::items($shown, $planner->labels),
             'archived_hidden' => count($items) - count($shown),
         ];
     }

@@ -50,10 +50,10 @@ class DeleteTask extends WriteTool
 
         return new WriteResult(
             [
-                'deleted' => TaskOutput::item($item),
+                'deleted' => TaskOutput::item($item, $planner->labels),
                 'scope' => $item->belongsToSeries() ? $scope->value : null,
                 'restore_id' => $restoreId,
-                'series' => $ended && $row['deleted_at'] === null ? TaskOutput::row($row) : null,
+                'series' => $ended && $row['deleted_at'] === null ? TaskOutput::row($row, $planner->labels) : null,
             ],
             $summary,
             [$item->id(), $row['id'], $item->seriesId()],

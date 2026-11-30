@@ -1381,9 +1381,16 @@ planner would. The base class:
   fails if a push committed in between) together with its activity entry, so a refused call changes nothing and logs
   nothing;
 - returns structured content (mirrored as JSON text). Tasks come in a compact shape (`App\Mcp\Support\TaskOutput`):
-  `id`, `kind` (`task`, `series`, `occurrence`, `exception`), `text`, `date` (null: Someday), `done`, `color`, `time`,
-  `notes`, `subtasks`, plus `series_id` and `occurrence_date` for occurrences and exceptions and `recurrence` for a
-  series. No positions, timestamps or versions.
+  `id`, `kind` (`task`, `series`, `occurrence`, `exception`), `text`, `date` (null: Someday), `done`, `color`, `label`
+  (the color's label name, null for `none`), `time`, `notes`, `subtasks`, plus `series_id` and `occurrence_date` for
+  occurrences and exceptions and `recurrence` for a series. No positions, timestamps or versions.
+
+**Label names.** The user's color names (Settings › Labels, `task_labels`) reach the agent through
+`App\Mcp\Support\Labels`: `get_profile` lists them as `labels` (`{color, name, custom}` for every color but `none`;
+an unnamed color has its English default name, like the client's `planner.color*` strings, and `custom: false`), and
+every task output carries its `label`. The `color` parameter stays the `TaskColor` enum; its description points the
+agent at `get_profile` to map what the user calls a color ("Personal") to its value. A tool loads the labels once, on
+first use, through `Planner::$labels`, so long lists cost one query.
 
 "Today" and every default date are the user's (`User::timezoneOrDefault()`, `App\Mcp\Support\Planner`). Every id
 argument also takes an occurrence id (`<series id>:<YYYY-MM-DD>`); `scope` (`this` / `future`) only matters for
@@ -1392,7 +1399,7 @@ tool answers an error instead. `tools/list` returns every tool in one page.
 
 | Tool             | Annotations             | What it does                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_profile`    | read-only, idempotent   | `name`, `email`, `timezone`, `today` and `weekday` in it, `app_version`, `sync_access`, `plans_url`. The only tool without a plan (`AvailableWithoutPlan`)                                                                                                                                                                                                                                               |
+| `get_profile`    | read-only, idempotent   | `name`, `email`, `timezone`, `today` and `weekday` in it, `app_version`, `sync_access`, `labels` (the color label names), `plans_url`. The only tool without a plan (`AvailableWithoutPlan`)                                                                                                                                                                                                             |
 | `list_tasks`     | read-only, idempotent   | `from`–`to` (inclusive, at most 92 days): every day with its tasks in display order (timed first by time, then position), occurrences and done tasks included, plus `today`                                                                                                                                                                                                                              |
 | `list_someday`   | read-only, idempotent   | The Someday list in its order. Tasks done before the current week's Monday (user's midnight) are archived and left out unless `include_archived`, like the client's `isArchivedSomeday`; `archived_hidden` counts them                                                                                                                                                                                   |
 | `get_task`       | read-only, idempotent   | One item by id or occurrence id, and for an occurrence or exception its `series` (with the rule)                                                                                                                                                                                                                                                                                                         |

@@ -2,6 +2,7 @@
 
 use App\Actions\Sync\SyncFormat;
 use App\Agents\AgentAccess;
+use App\Models\TaskLabel;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -245,6 +246,21 @@ function mcp(?string $token, string $method, array $params = []): TestResponse
     app('auth')->forgetGuards();
 
     return test()->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params], $headers);
+}
+
+/**
+ * Stores label names for a user's colors, as a synced push would (`['cornflower' => 'Personal']`; '' is the default).
+ *
+ * @param  array<string, string>  $names
+ */
+function nameLabels(User $user, array $names): void
+{
+    foreach ($names as $color => $name) {
+        $label = new TaskLabel(['color' => $color, 'name' => $name, 'updated_at' => now()]);
+        $label->user_id = $user->id;
+        $label->version = (int) $user->taskLabels()->max('version') + 1;
+        $label->save();
+    }
 }
 
 /**

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Tasks\TaskRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -50,6 +51,21 @@ test('a tool refuses arguments it does not declare', function () {
 });
 
 describe('list_tasks', function () {
+    test('names the color of every task with its label, reading the labels once', function () {
+        nameLabels($this->user, ['cornflower' => 'Personal']);
+
+        foreach (['cornflower', 'green', 'none', 'cornflower'] as $i => $color) {
+            $this->tasks->createTask(['text' => "Task {$i}", 'date' => '2026-11-17', 'color' => $color]);
+        }
+
+        DB::enableQueryLog();
+        $tasks = toolResult($this->token, 'list_tasks', ['from' => '2026-11-17', 'to' => '2026-11-17'])['days'][0]['tasks'];
+        $labelQueries = collect(DB::getQueryLog())->filter(fn (array $query) => str_contains($query['query'], 'task_labels'));
+
+        expect(array_column($tasks, 'label'))->toBe(['Personal', 'Green', null, 'Personal'])
+            ->and($labelQueries)->toHaveCount(1);
+    });
+
     test('lists every day of the range in planner order, occurrences and done tasks included', function () {
         $untimed = $this->tasks->createTask(['text' => 'Untimed', 'date' => '2026-11-17']);
         $timed = $this->tasks->createTask(['text' => 'Call Ana', 'date' => '2026-11-17', 'time' => '09:30']);
@@ -137,10 +153,21 @@ describe('get_task', function () {
         expect(toolResult($this->token, 'get_task', ['id' => $task['id']]))->toBe([
             'task' => [
                 'id' => $task['id'], 'kind' => 'task', 'text' => 'Buy milk', 'date' => '2026-11-20', 'done' => false,
-                'color' => 'none', 'time' => null, 'notes' => 'Oat', 'subtasks' => [],
+                'color' => 'none', 'label' => null, 'time' => null, 'notes' => 'Oat', 'subtasks' => [],
             ],
             'series' => null,
         ]);
+    });
+
+    test('names the color with its label', function () {
+        nameLabels($this->user, ['cornflower' => 'Personal']);
+        $named = $this->tasks->createTask(['text' => 'Dentist', 'date' => '2026-11-20', 'color' => 'cornflower']);
+        $unnamed = $this->tasks->createTask(['text' => 'Gym', 'date' => '2026-11-20', 'color' => 'green']);
+
+        expect(toolResult($this->token, 'get_task', ['id' => $named['id']])['task'])
+            ->color->toBe('cornflower')->label->toBe('Personal')
+            ->and(toolResult($this->token, 'get_task', ['id' => $unnamed['id']])['task'])
+            ->color->toBe('green')->label->toBe('Green');
     });
 
     test('resolves an occurrence id and returns its series', function () {

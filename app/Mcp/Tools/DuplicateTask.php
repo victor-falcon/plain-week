@@ -30,7 +30,7 @@ class DuplicateTask extends WriteTool
         $copy = $planner->tasks->duplicateTask($id);
 
         return new WriteResult(
-            ['task' => TaskOutput::row($copy)],
+            ['task' => TaskOutput::row($copy, $planner->labels)],
             'Duplicated '.TaskOutput::quote($copy['text']).' '.$planner->placeLabel($copy['date']),
             [$id, $copy['id']],
         );

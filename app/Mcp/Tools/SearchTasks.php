@@ -76,7 +76,7 @@ class SearchTasks extends ReadTool
         $next = $offset + $limit;
 
         return [
-            'tasks' => TaskOutput::items($page),
+            'tasks' => TaskOutput::items($page, $planner->labels),
             'total' => $matches->count(),
             'next_cursor' => $next < $matches->count() ? (string) $next : null,
         ];

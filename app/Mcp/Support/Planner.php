@@ -17,10 +17,14 @@ final readonly class Planner
 
     public string $timezone;
 
+    /** The user's label names, loaded on first use. */
+    public Labels $labels;
+
     public function __construct(public User $user)
     {
         $this->tasks = TaskRepository::for($user);
         $this->timezone = $user->timezoneOrDefault();
+        $this->labels = new Labels($user);
     }
 
     public function now(): CarbonImmutable

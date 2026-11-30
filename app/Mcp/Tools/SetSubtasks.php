@@ -94,7 +94,7 @@ class SetSubtasks extends WriteTool
         ));
 
         return new WriteResult(
-            ['task' => TaskOutput::item($item)],
+            ['task' => TaskOutput::item($item, $planner->labels)],
             'Changed the subtasks of '.TaskOutput::quote($item->task['text']).": {$changes}",
             [$validated['id'], $item->id(), $item->seriesId()],
         );

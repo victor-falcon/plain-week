@@ -115,7 +115,7 @@ class CreateTasks extends WriteTool
         }
 
         return new WriteResult(
-            ['created' => TaskOutput::items($created)],
+            ['created' => TaskOutput::items($created, $planner->labels)],
             self::summary($created, $planner),
             array_map(fn (PlannerItem $item) => $item->seriesId() ?? $item->id(), $created),
         );

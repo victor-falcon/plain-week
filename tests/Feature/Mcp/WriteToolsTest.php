@@ -29,6 +29,17 @@ function textsIn(TaskRepository $tasks, ?string $date): array
 }
 
 describe('create_tasks', function () {
+    test('assigns a color the user knows by its label name, and answers with that name', function () {
+        nameLabels($this->user, ['cornflower' => 'Personal']);
+        $color = collect(toolResult($this->token, 'get_profile')['labels'])->firstWhere('name', 'Personal')['color'];
+
+        $created = toolResult($this->token, 'create_tasks', ['tasks' => [['text' => 'Call mum', 'color' => $color]]])['created'][0];
+
+        expect($created)->color->toBe('cornflower')->label->toBe('Personal')
+            ->and(toolResult($this->token, 'update_task', ['id' => $created['id'], 'color' => 'none'])['task'])
+            ->color->toBe('none')->label->toBeNull();
+    });
+
     test('creates a batch, today by default and Someday with a null date', function () {
         $result = toolResult($this->token, 'create_tasks', ['tasks' => [
             ['text' => 'Buy milk', 'color' => 'green', 'time' => '18:00', 'notes' => 'Oat', 'subtasks' => [['text' => 'Check fridge'], ['text' => 'Shop', 'done' => true]]],
