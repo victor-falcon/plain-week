@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Label names over MCP.** AI agents now know the names you gave your task colors in Settings › Labels:
+  `get_profile` lists every color with its label name (or its default name), and every task the tools return carries
+  its `label` next to its `color`. So "put this in Personal" picks the right color, and reads say "Personal" instead
+  of "cornflower".
+
 ## [0.4.4] - 2026-11-26
 
 ### Added

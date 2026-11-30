@@ -34,8 +34,8 @@ class GetTask extends ReadTool
         $series = $item->kind === ItemKind::Task ? null : $planner->tasks->queries()->series((string) $item->seriesId());
 
         return [
-            'task' => TaskOutput::item($item),
-            'series' => $series === null || $item->kind === ItemKind::Series ? null : TaskOutput::row($series),
+            'task' => TaskOutput::item($item, $planner->labels),
+            'series' => $series === null || $item->kind === ItemKind::Series ? null : TaskOutput::row($series, $planner->labels),
         ];
     }
 }

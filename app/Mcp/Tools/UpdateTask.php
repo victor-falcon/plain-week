@@ -71,7 +71,7 @@ class UpdateTask extends WriteTool
         };
 
         return new WriteResult(
-            ['task' => TaskOutput::item($item)],
+            ['task' => TaskOutput::item($item, $planner->labels)],
             $summary,
             [$before->id(), $item->id(), $item->seriesId()],
         );

@@ -53,7 +53,7 @@ class RestoreTask extends WriteTool
         $item = $planner->tasks->restoreTask($id);
 
         return new WriteResult(
-            ['task' => TaskOutput::item($item)],
+            ['task' => TaskOutput::item($item, $planner->labels)],
             'Restored '.TaskOutput::quote($item->task['text']).' '.$planner->placeLabel($item->task['date']),
             [$id, $item->id()],
         );

@@ -51,7 +51,7 @@ class MoveTask extends WriteTool
         $target = $validated['date'] === null ? 'Someday' : $planner->dateLabel($validated['date']);
 
         return new WriteResult(
-            ['task' => TaskOutput::item($item)],
+            ['task' => TaskOutput::item($item, $planner->labels)],
             'Moved '.TaskOutput::quote($item->task['text'])." to {$target}",
             [$validated['id'], $item->id()],
         );

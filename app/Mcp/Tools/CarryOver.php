@@ -50,7 +50,7 @@ class CarryOver extends WriteTool
         ));
 
         return new WriteResult(
-            ['today' => $today, 'moved' => $count, 'tasks' => TaskOutput::items($moved)],
+            ['today' => $today, 'moved' => $count, 'tasks' => TaskOutput::items($moved, $planner->labels)],
             $count === 0
                 ? null
                 : 'Moved '.Describe::count($count, 'unfinished task').' to today ('.$planner->dateLabel($today).')',

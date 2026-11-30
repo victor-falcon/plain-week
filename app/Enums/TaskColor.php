@@ -21,4 +21,23 @@ enum TaskColor: string
     {
         return $this !== self::None;
     }
+
+    /**
+     * The color's English name ("Pink"), the name a label has until the user renames it. Mirrors the client's English
+     * `planner.color*` strings.
+     */
+    public function defaultName(): string
+    {
+        return match ($this) {
+            self::None => 'No color',
+            self::Pink => 'Pink',
+            self::Yellow => 'Yellow',
+            self::Black => 'Black',
+            self::Grey => 'Grey',
+            self::Cornflower => 'Cornflower',
+            self::Mango => 'Mango',
+            self::Green => 'Green',
+            self::Lilac => 'Lilac',
+        };
+    }
 }

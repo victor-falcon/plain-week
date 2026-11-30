@@ -1,6 +1,7 @@
 <?php
 
 use App\Agents\AgentAccess;
+use App\Enums\TaskColor;
 use App\Models\User;
 use App\Support\AppVersion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -52,8 +53,56 @@ test('get_profile returns the user, their time zone and today there', function (
             'weekday' => 'Saturday',
             'app_version' => AppVersion::current(),
             'sync_access' => true,
+            'labels' => [
+                ['color' => 'pink', 'name' => 'Pink', 'custom' => false],
+                ['color' => 'yellow', 'name' => 'Yellow', 'custom' => false],
+                ['color' => 'black', 'name' => 'Black', 'custom' => false],
+                ['color' => 'grey', 'name' => 'Grey', 'custom' => false],
+                ['color' => 'cornflower', 'name' => 'Cornflower', 'custom' => false],
+                ['color' => 'mango', 'name' => 'Mango', 'custom' => false],
+                ['color' => 'green', 'name' => 'Green', 'custom' => false],
+                ['color' => 'lilac', 'name' => 'Lilac', 'custom' => false],
+            ],
             'plans_url' => null,
         ]);
+});
+
+test('get_profile returns the label names the user gave their colors', function () {
+    $user = User::factory()->create();
+    // An empty name is the default one.
+    nameLabels($user, ['cornflower' => 'Personal', 'mango' => '  Deep   work ', 'pink' => '']);
+    nameLabels(User::factory()->create(), ['green' => 'Not mine']);
+
+    $labels = collect(mcp(personalToken($user), 'tools/call', ['name' => 'get_profile'])
+        ->assertOk()
+        ->json('result.structuredContent.labels'))->keyBy('color');
+
+    expect($labels->keys()->all())->toBe(['pink', 'yellow', 'black', 'grey', 'cornflower', 'mango', 'green', 'lilac'])
+        ->and($labels['cornflower'])->toBe(['color' => 'cornflower', 'name' => 'Personal', 'custom' => true])
+        ->and($labels['mango'])->toBe(['color' => 'mango', 'name' => 'Deep work', 'custom' => true])
+        ->and($labels['pink'])->toBe(['color' => 'pink', 'name' => 'Pink', 'custom' => false])
+        ->and($labels['green'])->toBe(['color' => 'green', 'name' => 'Green', 'custom' => false]);
+});
+
+test('the default label names match the client\'s English color names', function () {
+    $strings = file_get_contents(resource_path('js/lang/en/planner.ts'));
+
+    foreach (TaskColor::cases() as $color) {
+        expect($strings)->toContain("'planner.color".ucfirst($color->value)."': '{$color->defaultName()}'");
+    }
+});
+
+test('get_profile and the color parameter point the agent at the label names', function () {
+    $tools = collect(mcp(personalToken(User::factory()->create()), 'tools/list')->assertOk()->json('result.tools'))->keyBy('name');
+
+    expect($tools['get_profile']['description'])->toContain('`labels`')->toContain('"Personal"');
+
+    foreach (['create_tasks' => 'properties.tasks.items.properties.color', 'update_task' => 'properties.color', 'search_tasks' => 'properties.color'] as $tool => $path) {
+        $color = data_get($tools[$tool]['inputSchema'], $path);
+
+        expect($color['description'])->toContain('label names')->toContain('`get_profile`')
+            ->and($color['enum'])->toContain('cornflower')->not->toContain('Personal');
+    }
 });
 
 test('get_profile falls back to the app time zone before the first sync', function () {

@@ -50,8 +50,8 @@ class SetRecurrence extends WriteTool
 
         return new WriteResult(
             [
-                'task' => TaskOutput::item($item),
-                'series' => $series === null || $item->kind === ItemKind::Series ? null : TaskOutput::row($series),
+                'task' => TaskOutput::item($item, $planner->labels),
+                'series' => $series === null || $item->kind === ItemKind::Series ? null : TaskOutput::row($series, $planner->labels),
             ],
             $summary,
             [$before->id(), $before->seriesId(), $item->id(), $seriesId],

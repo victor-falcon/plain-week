@@ -59,7 +59,7 @@ class ListTasks extends ReadTool
             $date = $day->toDateString();
             $items = $byDate[$date] ?? [];
             usort($items, fn (PlannerItem $a, PlannerItem $b) => TaskOrder::compareDayOrder($a->task, $b->task));
-            $days[] = ['date' => $date, 'weekday' => $day->format('l'), 'tasks' => TaskOutput::items($items)];
+            $days[] = ['date' => $date, 'weekday' => $day->format('l'), 'tasks' => TaskOutput::items($items, $planner->labels)];
         }
 
         return ['from' => $validated['from'], 'to' => $validated['to'], 'today' => $planner->today(), 'days' => $days];
