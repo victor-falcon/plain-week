@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AppStorePurchaseController;
 use App\Http\Controllers\Api\GooglePlayPurchaseController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\NativeSignInController;
@@ -35,6 +36,11 @@ Route::prefix('v1')
         Route::post('billing/google-play', [GooglePlayPurchaseController::class, 'store'])
             ->middleware([EnsureSaasEnabled::class, 'throttle:api'])
             ->name('billing.google-play');
+
+        // The iOS app reports its App Store transactions (docs/saas.md#app-store), verified offline; same rules.
+        Route::post('billing/app-store', [AppStorePurchaseController::class, 'store'])
+            ->middleware([EnsureSaasEnabled::class, 'throttle:api'])
+            ->name('billing.app-store');
 
         // Exactly the web sync contract (routes/web.php): same controller, validation, LWW, cursor, X-Sync-Format
         // and X-Timezone. No EnsureHasAccess: in SaaS mode a planless account syncs here as a free account, with a

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Billing\AppStoreWebhookController;
 use App\Http\Controllers\Billing\GooglePlayNotificationController;
 use App\Http\Controllers\Billing\WebhookController;
 use App\Http\Controllers\CalendarFeedController;
@@ -45,6 +46,11 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::post('google-play/rtdn', GooglePlayNotificationController::class)
                 ->middleware(EnsureSaasEnabled::class)
                 ->name('google-play.rtdn');
+
+            // App Store Server Notifications v2, outside the web group too; the signed payload is the credential.
+            Route::post('webhooks/app-store', AppStoreWebhookController::class)
+                ->middleware([EnsureSaasEnabled::class, 'throttle:120,1'])
+                ->name('app-store.webhook');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -69,6 +75,6 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*', 'sync/*', 'stripe/*', 'google-play/*', 'mcp', 'oauth/token', 'oauth/register') || $request->expectsJson(),
+            fn (Request $request) => $request->is('api/*', 'sync/*', 'stripe/*', 'google-play/*', 'webhooks/*', 'mcp', 'oauth/token', 'oauth/register') || $request->expectsJson(),
         );
     })->create();

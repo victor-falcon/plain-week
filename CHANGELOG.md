@@ -33,6 +33,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`POST /google-play/rtdn?token=…`, `GOOGLE_PLAY_RTDN_TOKEN`) keep it current: renewals, cancellations, expiries,
   refunds. An active Play subscription or lifetime gives access everywhere (`account.plan` on the web and
   `GET /api/v1/me`) and lifts the free tier. See docs/saas.md, "Google Play".
+- **App Store purchases (SaaS mode).** The iOS app reports its StoreKit 2 transactions to
+  `POST /api/v1/billing/app-store` (one, or several on a restore). They are verified offline against Apple's root
+  certificate, bundled in the repository (chain, signature, bundle id `APP_STORE_BUNDLE_ID`, Production or Sandbox with
+  `APP_STORE_SANDBOX`), and stored in `store_purchases` next to Google Play; a purchase linked to another account is
+  refused (`409`). App Store Server Notifications v2 at `POST /webhooks/app-store` keep renewals, expirations, refunds
+  and revocations current. An active App Store subscription or lifetime gives access everywhere and lifts the free
+  tier. See docs/saas.md, "App Store".
 
 ### Changed
 

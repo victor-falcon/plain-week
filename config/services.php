@@ -36,6 +36,15 @@ return [
 
     // Google Play purchases from the Android app (SaaS mode, docs/saas.md#google-play). Off while there are no
     // service account credentials: either the key's JSON itself or the path of its file.
+    // App Store purchases from the iOS app (SaaS mode, docs/saas.md#app-store). Verified offline against Apple's root
+    // certificate, bundled in the repository. `sandbox`: also accept Sandbox purchases (App Review and TestFlight buy in
+    // the Sandbox against the production server); they cost nothing, so turn it off when free test plans matter.
+    'app_store' => [
+        'bundle_id' => env('APP_STORE_BUNDLE_ID', 'es.victorfalcon.plainweek'),
+        'sandbox' => (bool) env('APP_STORE_SANDBOX', true),
+        'root_certificate' => resource_path('certificates/AppleRootCA-G3.cer'),
+    ],
+
     'google_play' => [
         'package_name' => env('GOOGLE_PLAY_PACKAGE_NAME', 'com.victorfalcon.plainweek'),
         'service_account_json' => env('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'),

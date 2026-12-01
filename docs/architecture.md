@@ -1100,18 +1100,21 @@ leading spaces in `text`) round-trip exactly.
 | `token`      | text                          | `encrypted` cast (`APP_KEY`), so Settings › Integrations shows the URL |
 
 `store_purchases`: purchases made in the native apps' stores and verified by the server (SaaS mode; see
-[saas.md](./saas.md#google-play)). Server-only, never synced.
+[saas.md](./saas.md#google-play) and [saas.md](./saas.md#app-store)). Server-only, never synced.
 
-| Column            | Type                  | Notes                                                                                     |
-| ----------------- | --------------------- | ----------------------------------------------------------------------------------------- |
-| `user_id`         | foreign key → `users` | Cascades on user delete                                                                   |
-| `store`           | string(32)            | `App\Billing\Store`: `google_play` (`app_store` later)                                    |
-| `product_id`      | string(64)            | `plainweek_weekly`, `plainweek_monthly` or `plainweek_lifetime`                           |
-| `purchase_token`  | string(512)           | Unique with `store`: one purchase belongs to one account                                  |
-| `order_id`        | string, nullable      | The store's latest order id                                                               |
-| `state`           | string(32)            | `App\Billing\StorePurchaseState`; `active`, `canceled` and `grace_period` give access     |
-| `expires_at`      | datetime, nullable    | End of the paid period; null for lifetime                                                 |
-| `acknowledged_at` | datetime, nullable    | When the server acknowledged it (Google refunds purchases left unacknowledged for 3 days) |
+| Column            | Type                  | Notes                                                                                                      |
+| ----------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `user_id`         | foreign key, nullable | Cascades on user delete; null for an App Store purchase a notification named before any account claimed it |
+| `store`           | string(32)            | `App\Billing\Store`: `google_play` or `app_store`                                                          |
+| `product_id`      | string(64)            | `plainweek_weekly`, `plainweek_monthly` or `plainweek_lifetime`                                            |
+| `purchase_token`  | string(512)           | Unique with `store`: one purchase belongs to one account. App Store: the original transaction id           |
+| `order_id`        | string, nullable      | The store's latest order id. App Store: the newest transaction's id                                        |
+| `state`           | string(32)            | `App\Billing\StorePurchaseState`; `active`, `canceled` and `grace_period` give access                      |
+| `expires_at`      | datetime, nullable    | End of the paid period; null for lifetime                                                                  |
+| `acknowledged_at` | datetime, nullable    | When the server acknowledged it (Google refunds purchases left unacknowledged for 3 days)                  |
+| `environment`     | string(16), nullable  | App Store: `Production` or `Sandbox`                                                                       |
+| `purchased_at`    | datetime, nullable    | App Store: when the newest transaction stored was bought (a later one replaces it)                         |
+| `signed_date`     | bigint, nullable      | App Store: Apple's `signedDate` (ms) of that transaction (a later copy replaces it)                        |
 
 `push_subscriptions`: one per subscribed browser (see [Push notifications](#push-notifications)).
 
@@ -1501,6 +1504,7 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
 | `GET /api/v1/me`                   | `api.me`                  | `{ user, account: { hasAccess, plan, free } }`, also without a plan, so an app can show a paywall                  |
 | `DELETE /api/v1/me`                | `api.me.destroy`          | Deletes the account like Settings › Profile ([Account deletion](#account-deletion)); `204`. Native app tokens only |
 | `POST /api/v1/billing/google-play` | `api.billing.google-play` | SaaS mode. The Android app reports a Google Play purchase; see [saas.md](./saas.md#google-play)                    |
+| `POST /api/v1/billing/app-store`   | `api.billing.app-store`   | SaaS mode. The iOS app reports its App Store transactions; see [saas.md](./saas.md#app-store)                      |
 | `POST /api/v1/sync/push`           | `api.sync.push`           | [`POST /sync/push`](#post-syncpush), the same `SyncController@push`                                                |
 | `GET /api/v1/sync/pull`            | `api.sync.pull`           | [`GET /sync/pull`](#get-syncpullcursorint-default-0limitint-11000-default-500), the same `SyncController@pull`     |
 | `GET /api/v1/auth/providers`       | `api.auth.providers`      | No token. `{ providers: { apple, google } }`: which [native sign-in](#native-sign-in) buttons to show              |
@@ -1524,8 +1528,9 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
   as usual, and edits, completions, deletes, tombstones, exception rows and labels always pass. The response then also
   carries `free: { weeklyLimit, createdThisWeek, resetsAt }`. The rules (what counts, a series counts as one) are in
   [saas.md](./saas.md#free-accounts-on-the-app-api).
-- **Plan.** `account.plan` is `weekly`, `monthly`, `lifetime` or `null`, whether bought on the web or in Google Play
-  (the app reports a purchase with `POST /api/v1/billing/google-play`, see [saas.md](./saas.md#google-play)). `account.free` is the free account's weekly
+- **Plan.** `account.plan` is `weekly`, `monthly`, `lifetime` or `null`, whether bought on the web, in Google Play
+  (`POST /api/v1/billing/google-play`, see [saas.md](./saas.md#google-play)) or in the App Store
+  (`POST /api/v1/billing/app-store`, see [saas.md](./saas.md#app-store)). `account.free` is the free account's weekly
   count (`{ weeklyLimit: 50, createdThisWeek, resetsAt }`, `resetsAt` the next Monday 00:00 in the user's time zone, as
   UTC) and `null` for an account with a plan or on a self-hosted instance.
 - **Errors** are always JSON. Without a valid token the answer is `401` with

@@ -12,10 +12,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * A purchase made in a native app's store and verified with it. See docs/saas.md, "Google Play".
+ * A purchase made in a native app's store and verified with it. See docs/saas.md, "Google Play" and "App Store".
+ * For the App Store, `purchase_token` is the original transaction id and `order_id` the newest transaction's id.
  *
  * @property int $id
- * @property int $user_id
+ * @property int|null $user_id Null for an App Store purchase no account has claimed yet.
  * @property Store $store
  * @property string $product_id
  * @property string $purchase_token
@@ -23,6 +24,9 @@ use Illuminate\Support\Carbon;
  * @property StorePurchaseState $state
  * @property Carbon|null $expires_at
  * @property Carbon|null $acknowledged_at
+ * @property string|null $environment App Store: `Production` or `Sandbox`.
+ * @property Carbon|null $purchased_at App Store: when the newest transaction stored was bought.
+ * @property int|null $signed_date App Store: Apple's `signedDate` (ms) of that transaction.
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -45,6 +49,8 @@ class StorePurchase extends Model
             'state' => StorePurchaseState::class,
             'expires_at' => 'datetime',
             'acknowledged_at' => 'datetime',
+            'purchased_at' => 'datetime',
+            'signed_date' => 'integer',
         ];
     }
 

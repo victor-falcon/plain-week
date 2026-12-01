@@ -48,7 +48,7 @@ Registration (`App\Actions\Fortify\CreateNewUser`) stores two extra columns on `
 
 `User::hasAccess()` is the single check: always `true` with SaaS mode off; otherwise the account has lifetime access
 (`users.lifetime_purchased_at` set), a `default` subscription that Cashier considers valid (active, or cancelled but
-still in its paid period), or a [store purchase](#google-play) that gives access. `User::plan()` returns
+still in its paid period), or a store purchase ([Google Play](#google-play), [App Store](#app-store)) that gives access. `User::plan()` returns
 `Plan::Lifetime`, `Plan::Monthly`, `Plan::Weekly` or `null`: lifetime wins (bought on the web or in a store), then the
 Stripe subscription, then a store subscription. Weekly and Monthly are one subscription type, so `plan()` tells them apart by the subscription's price:
 `StripeCatalog::subscriptionPlan()` answers Monthly when that price bills every month, Weekly otherwise. It goes by the
@@ -153,6 +153,8 @@ All behind `EnsureSaasEnabled` (`404` when SaaS mode is off), in `routes/billing
 | `POST /stripe/webhook`                | `cashier.webhook`         | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
 | `POST /api/v1/billing/google-play`    | `api.billing.google-play` | App API (`auth:api`, `throttle:api`). Verifies a Google Play purchase; see [Google Play](#google-play)                                               |
 | `POST /google-play/rtdn`              | `google-play.rtdn`        | Outside the web group, `?token=` checked against `GOOGLE_PLAY_RTDN_TOKEN`. Google Play real-time developer notifications                             |
+| `POST /api/v1/billing/app-store`      | `api.billing.app-store`   | App API (`auth:api`, `throttle:api`). Verifies App Store transactions offline; see [App Store](#app-store)                                           |
+| `POST /webhooks/app-store`            | `app-store.webhook`       | Outside the web group, no auth (the payload is signed), `throttle:120,1`. App Store Server Notifications v2                                          |
 
 `GET` on the checkout route lets a guest pick a plan before having an account: `auth` stores it as the intended URL,
 and Fortify sends the user back to it after logging in or registering.
@@ -362,6 +364,96 @@ leak).
 Tests never call Google: `Tests\Support\FakeGooglePlay` replaces `GooglePlayApi` (`useGooglePlay()` in
 `tests/Pest.php`), and `HttpGooglePlayApi` is tested against `Http::fake()`.
 
+## App Store
+
+The iOS app (plain-week-apps) sells the same three plans with StoreKit 2: the auto-renewable subscriptions
+`plainweek_weekly` and `plainweek_monthly` (one subscription group) and the non-consumable `plainweek_lifetime`
+(`Plan::storeProductId()`), bundle id `es.victorfalcon.plainweek`. Unlike Google Play, nothing is asked to Apple: the
+app sends the transactions Apple signed (JWS), and the server verifies them offline and turns them into access. Code in
+`App\Billing\AppStore`; rows in `store_purchases` with `store` = `app_store`, `purchase_token` = the original
+transaction id (a subscription with all its renewals, or the lifetime purchase) and `order_id` = the newest
+transaction's id ([architecture.md](./architecture.md#tables)).
+
+### Verifying a signed payload
+
+Every JWS (a transaction, its renewal info, a server notification) goes through `VerifySignedPayload`, which does what
+Apple's App Store Server Library does in its offline mode:
+
+- `alg` is `ES256` and `x5c` holds exactly three certificates (leaf, intermediate, root);
+- the root is, byte for byte, the bundled Apple Root CA - G3 (`resources/certificates/AppleRootCA-G3.cer`, SHA-256
+  `63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79`, valid to 2039),
+  and each certificate is signed by the next one;
+- the intermediate is a CA with Apple's WWDR marker (OID `1.2.840.113635.100.6.2.1`), the leaf has the App Store
+  receipt-signing marker (`1.2.840.113635.100.6.11.1`);
+- every certificate was valid at the payload's `signedDate`, which may not be more than 5 minutes ahead;
+- the signature verifies with the leaf's P-256 key.
+
+`AppStorePayloads` then checks the `bundleId` (`APP_STORE_BUNDLE_ID`), the environment (`Production`, and `Sandbox`
+while `APP_STORE_SANDBOX` is on, the default: App Review and TestFlight buy in the Sandbox against the production
+server; `Xcode` local testing is refused), a product Plain Week sells with its type (auto-renewable for Weekly and
+Monthly, non-consumable for Lifetime) and, for a subscription, an `expiresDate`. Certificate revocation (OCSP) is not
+checked, and the App Store Server API is not called. A missing or unreadable root certificate is a server error
+(`500`), never a refused purchase.
+
+### Reporting purchases
+
+`POST /api/v1/billing/app-store` with `{ "signed_transaction": "<Transaction.jwsRepresentation>" }`, or
+`{ "signed_transactions": [...] }` (up to 50) for a restore, with a Bearer token like the rest of the App API (it works
+without a plan). The app sends it after a purchase, at launch (`Transaction.currentEntitlements`) and on a restore.
+
+| Status | When                                                                                                                       |
+| ------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | `{ purchases: [{ productId, state, expiresAt }], account: { hasAccess, plan, free } }`                                     |
+| `422`  | Invalid request (Laravel's validation shape), or `code: invalid_transaction` with the `reason`: a JWS that does not verify |
+| `409`  | `code: purchase_owned_by_another_account`: a purchase that still gives access is linked to another account                 |
+| `404`  | SaaS mode off                                                                                                              |
+
+All or none: nothing is stored when one is refused. A purchase gives access to one account, the first that sends it;
+restoring on another Plain Week account answers `409` (the app should say the purchase belongs to another account and
+offer to sign in with it). A purchase linked to another account that no longer gives access (expired, revoked) is
+skipped instead, since a restore sends the whole history. Deleting the account deletes its rows, so the next account
+that restores the purchase gets it. The [welcome email](#welcome-email) goes out the first time the account has access.
+
+The newest state wins: a later transaction of the same subscription (a renewal, an upgrade or downgrade in the group)
+replaces the stored one (`purchased_at`), and the same transaction replaces it when Apple signed it later
+(`signed_date`, milliseconds); an older copy (out of order, cached on a device) changes nothing. A purchase and a
+notification about it are applied one after the other (row lock). States: a revoked transaction (`revocationDate`:
+refunded, or family sharing removed) → `revoked`; lifetime → `active`; a subscription past its `expiresDate` →
+`expired`, or `grace_period` while the renewal info has a future `gracePeriodExpiresDate`; otherwise `canceled` when the
+renewal info says auto-renew is off, else `active`. Access then follows the [Google Play rules](#google-play):
+`active`, `canceled` and `grace_period` give access until `expires_at` (a grace period keeps it until Apple's
+`EXPIRED` notification, at most 30 days). The app's own copy carries no renewal info, so it never ends a grace period.
+
+### Server notifications
+
+App Store Server Notifications v2 post `{ "signedPayload": "…" }` to `POST /webhooks/app-store` (no auth: the payload
+is verified the same way, and so are the transaction and renewal info inside). The transaction is applied to the
+purchase it names, by the rules above: `DID_RENEW` and upgrades extend or change it, `EXPIRED` ends it, `REFUND` and
+`REVOKE` revoke it, `REFUND_REVERSED` restores it, `DID_CHANGE_RENEWAL_STATUS` and `DID_FAIL_TO_RENEW` (grace period)
+update the state from the renewal info. A notification about a purchase no account has claimed yet is stored without an
+account (`user_id` null) and claimed with that state when the app sends it, so a refund that came first can't be undone
+by an older copy of the transaction. `TEST` and notifications without a transaction are acknowledged. The answer is
+`204`, or `400` for a payload that does not verify (logged as a warning, not reported, since anyone can post there;
+Apple retries a non-`2xx`). `throttle:120,1` per IP.
+
+### Setup
+
+1. In App Store Connect › the app › **App Information › App Store Server Notifications**, choose **Version 2** and set
+   both the Production and the Sandbox URL to `https://plainweek.eu/webhooks/app-store`. **Request a Test
+   Notification** should answer `204`.
+2. Create the products with the ids above (the subscriptions in one group).
+3. `APP_STORE_BUNDLE_ID` defaults to the app's; set `APP_STORE_SANDBOX=false` once free Sandbox plans for TestFlight
+   testers matter more than App Review.
+
+Not handled, by design: `appAccountToken` is not required (ownership is the first account that sends a valid
+transaction); family-shared transactions (`inAppOwnershipType` `FAMILY_SHARED`) give the plan like a purchase when the
+products allow family sharing; and, as with Google Play, an App Store subscription keeps renewing after a web lifetime
+purchase or the account's deletion (only the user can cancel it, on the device). Settings › Billing shows the plan, but
+no renewal date or way to cancel.
+
+Tests never need Apple: `Tests\Support\FakeAppStore` makes a certificate chain like Apple's (P-256 root,
+intermediate and leaf with Apple's markers), signs transactions and notifications with it, and trusts its root.
+
 ## Welcome email
 
 The first time an account has access, it gets one short, personal plain-text email from the founder (no branded
@@ -410,6 +502,8 @@ php artisan plainweek:grant-lifetime owner@example.com --revoke # remove it
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | (empty)                      | The service account's JSON key itself; Google Play purchases are off without a key              |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH` | (empty)                      | Or the path of that JSON file (used when `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is empty)           |
 | `GOOGLE_PLAY_RTDN_TOKEN`           | (empty)                      | Secret in the Pub/Sub push URL; `/google-play/rtdn` answers `503` while it is empty             |
+| `APP_STORE_BUNDLE_ID`              | `es.victorfalcon.plainweek`  | Bundle id App Store transactions and notifications must be for                                  |
+| `APP_STORE_SANDBOX`                | `true`                       | Also accept Sandbox purchases (App Review, TestFlight); they are free, so testers get the plan  |
 
 The webhook endpoint must send the events in the table above.
 
