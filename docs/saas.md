@@ -80,7 +80,7 @@ Billing › Customer portal › Subscriptions).
 The native apps (plain-week-apps) sync accounts without a plan, so a new user can plan for real before paying. The
 web keeps its paid-only flow: `/sync/*` still answers `402` to the same account. `App\Billing\FreeTier`:
 
-- **Who.** SaaS mode on and `hasAccess()` false. Off in SaaS mode off (self-hosted accounts have no limit), and an
+- **Who.** SaaS mode on and `hasAccess()` false. Never with SaaS mode off (self-hosted accounts have no limit), and an
   account with a plan never sees any of this.
 - **Where.** `/api/v1/sync/push` and `/api/v1/sync/pull` (no `EnsureHasAccess` there). Pull is never limited.
 - **The limit.** At most 50 new tasks per ISO week (`saas.free_weekly_task_limit`): Monday 00:00 to the next Monday
@@ -89,12 +89,15 @@ web keeps its paid-only flow: `/sync/*` still answers `402` to the same account.
   before, it is live (`deleted_at` null) and standalone (`series_id` null). So:
     - a new task counts once, and **a new series counts as one task** (one thing the user created; its occurrences are
       computed, not stored);
-    - exception rows of a series (`series_id` set: a moved, edited, completed or skipped occurrence) never count;
+    - exception rows of one of the user's stored series (`series_id` set: a moved, edited, completed or skipped
+      occurrence) never count; one whose `series_id` points at anything else (an unknown id, another user's row, a
+      series refused earlier in the same push, or one that comes later in the batch) counts like a new task, so the
+      limit cannot be dodged by setting `series_id` (the app pushes a series before its exceptions);
     - a new id that arrives already deleted (created and deleted offline) does not count, but bringing it back to life
       later does;
     - edits, completions, moves, deletes and label names never count, and deleting a task does not give its slot back.
 - **How it is counted.** `tasks.counted_at` holds the server time at which the row first started counting; it is set
-  on every write path (the sync, server-side changes), so tasks created while the account had a plan count in the week
+  on every write path (the sync, server-side changes; an exception row counted as above is stamped by the push), so tasks created while the account had a plan count in the week
   they were made, and editing them later never counts. It is never sent to clients. Rows that existed before it got
   their `created_at` (exceptions stay `null`). The weekly count is the user's rows with `counted_at` in the week.
 - **Over the limit.** The push keeps its batch semantics: everything else in the batch is applied, and each record that
@@ -122,6 +125,9 @@ A free account's push response adds two keys (paid and self-hosted responses are
 `limited` is the `free_limit` error: the app maps a non-empty list to its limit sheet. `free` is the same object
 `GET /api/v1/me` returns as `account.free` (`null` for an account with a plan or on a self-hosted instance):
 `weeklyLimit`, `createdThisWeek` (after the push) and `resetsAt`, when the week starts over (UTC).
+
+It limits creating, not storing: a series is one task however many weeks it repeats, and editing an existing task
+never counts. Tasks pushed after being made offline count in the week they reach the server.
 
 Not counted by the server: the apps' "demo tasks and tasks made before signing up do not count" rule. The server cannot
 tell those from new tasks without trusting the client's `created_at`, so a first push after signing up counts every

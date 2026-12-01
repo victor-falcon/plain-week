@@ -163,8 +163,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      */
     public function hasAccess(): bool
     {
-        // Not through plan(): which subscription it is does not matter here, so this never asks Stripe.
-        return ! config('saas.enabled') || $this->hasLifetime() || $this->subscribed('default');
+        return ! config('saas.enabled') || $this->hasPaidPlan();
     }
 
     /**
@@ -177,7 +176,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         $plan = $this->plan();
 
         return [
-            'hasAccess' => ! config('saas.enabled') || $plan !== null,
+            'hasAccess' => $this->hasAccess(),
             'plan' => $plan?->value,
         ];
     }
@@ -196,6 +195,15 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             $this->subscribed('default') => app(StripeCatalog::class)->subscriptionPlan($this->subscription('default')?->stripe_price),
             default => null,
         };
+    }
+
+    /**
+     * Lifetime or a valid subscription: what `plan()` checks, without asking which subscription it is (so it never
+     * asks Stripe).
+     */
+    private function hasPaidPlan(): bool
+    {
+        return $this->hasLifetime() || $this->subscribed('default');
     }
 
     public function hasLifetime(): bool

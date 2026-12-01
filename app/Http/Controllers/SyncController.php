@@ -32,13 +32,7 @@ class SyncController extends Controller
             SyncGoogleCalendar::dispatchFor($user, SyncGoogleCalendar::DEBOUNCE_SECONDS);
         }
 
-        if (! $free) {
-            unset($result['limited']);
-
-            return response()->json($result);
-        }
-
-        return response()->json([...$result, 'free' => FreeTier::summary($user)]);
+        return response()->json($free ? [...$result, 'free' => FreeTier::summary($user)] : $result);
     }
 
     /**

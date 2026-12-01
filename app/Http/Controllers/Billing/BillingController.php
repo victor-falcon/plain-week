@@ -74,8 +74,8 @@ class BillingController extends Controller
             return to_route('billing.edit');
         }
 
-        // Monthly is sold only once its price exists in Stripe.
-        abort_unless($catalog->offers($plan), 404);
+        // Monthly is sold only once its price exists in Stripe (a missing Weekly or Lifetime price stays an error).
+        abort_if($plan === Plan::Monthly && ! $catalog->sells($plan), 404);
 
         // An invalid code is a validation error shown next to it, never a checkout without it.
         $promotionCodeId = $code === null ? null : $promotionCodes->resolve($code, $plan, $user)['id'];
@@ -103,7 +103,7 @@ class BillingController extends Controller
      */
     public function promotionCode(Request $request, Plan $plan, PromotionCodes $promotionCodes, StripeCatalog $catalog): JsonResponse
     {
-        abort_unless($catalog->offers($plan), 404);
+        abort_if($plan === Plan::Monthly && ! $catalog->sells($plan), 404);
 
         $request->validate(['code' => ['required', 'string', 'max:64']]);
 

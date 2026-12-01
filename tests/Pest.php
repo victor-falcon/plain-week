@@ -127,6 +127,9 @@ function enableSaas(bool $monthly = false): FakeStripe
             'has_more' => false,
             'data' => array_values(array_intersect_key($prices, array_flip($params['lookup_keys']))),
         ])
+        // Retrieving a price (a subscription's plan is told by its interval).
+        ->on('get', '/v1/prices/price_weekly', ['id' => 'price_weekly', 'object' => 'price', 'recurring' => ['interval' => 'week']])
+        ->on('get', '/v1/prices/price_monthly', ['id' => 'price_monthly', 'object' => 'price', 'recurring' => ['interval' => 'month']])
         ->on('get', '/v1/coupons/LAUNCH75', ['id' => 'LAUNCH75', 'object' => 'coupon', 'percent_off' => 75, 'valid' => true])
         ->on('post', '/v1/customers', ['id' => 'cus_test', 'object' => 'customer'])
         ->on('get', '/v1/customers/cus_test', ['id' => 'cus_test', 'object' => 'customer'])

@@ -38,14 +38,16 @@ class StripeCatalog
      * Whether the plan can be sold: its price exists in Stripe. Monthly is optional, so production keeps working before
      * its price is created; it shows up within the cache time once it is.
      */
-    public function offers(Plan $plan): bool
+    public function sells(Plan $plan): bool
     {
         return $this->find($plan) !== null;
     }
 
     /**
-     * The subscription plan a Stripe price belongs to: Monthly when it is the monthly price, otherwise Weekly (the
-     * only other subscription). Never fails: while Stripe cannot be asked, it answers Weekly.
+     * The subscription plan of a subscription's Stripe price, by the price's billing interval: Monthly for a monthly
+     * price, Weekly otherwise. By interval rather than by the current lookup key, so a subscriber on an archived or
+     * replaced price keeps their plan. The interval of a price never changes, so it is cached for good. Never fails:
+     * while Stripe cannot be asked it answers Weekly (access does not depend on it, see `User::hasAccess()`).
      */
     public function subscriptionPlan(?string $priceId): Plan
     {
@@ -55,7 +57,10 @@ class StripeCatalog
         }
 
         try {
-            $monthly = $this->find(Plan::Monthly);
+            $interval = Cache::rememberForever(
+                "saas.price-interval.{$priceId}",
+                fn () => (string) Cashier::stripe()->prices->retrieve($priceId)->recurring?->interval,
+            );
         } catch (ApiErrorException $e) {
             report($e);
             Cache::put(self::UNREACHABLE_KEY, true, self::RETRY_SECONDS);
@@ -63,7 +68,7 @@ class StripeCatalog
             return Plan::Weekly;
         }
 
-        return $monthly !== null && $monthly['id'] === $priceId ? Plan::Monthly : Plan::Weekly;
+        return $interval === 'month' ? Plan::Monthly : Plan::Weekly;
     }
 
     /**

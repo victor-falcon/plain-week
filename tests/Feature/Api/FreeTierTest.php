@@ -106,6 +106,36 @@ test('a series counts as one task and its exception rows never count', function 
     freePush([$another])->assertJsonPath('applied', [$another['id']])->assertJsonPath('limited', []);
 });
 
+test('an exception row only skips the count when it points at one of the user\'s series', function () {
+    createFreeTasks(50);
+    $stranger = Task::factory()->create(['recurrence' => ['type' => 'weekly', 'weekdays' => [1]]]);
+    $plain = Task::query()->where('user_id', $this->user->id)->firstOrFail();
+    $exception = fn (string $seriesId) => wireTask(['series_id' => $seriesId, 'occurrence_date' => '2026-12-09', 'date' => '2026-12-10']);
+
+    $unknown = $exception('0199e7a4-0000-7000-8000-000000000000');
+    $foreign = $exception($stranger->id);
+    $notASeries = $exception($plain->id);
+
+    freePush([$unknown, $foreign, $notASeries])
+        ->assertOk()
+        ->assertJsonPath('applied', [])
+        ->assertJsonPath('limited', [$unknown['id'], $foreign['id'], $notASeries['id']]);
+});
+
+test('the exceptions of a series refused by the limit are refused too', function () {
+    createFreeTasks(50);
+    $series = wireTask(['recurrence' => ['type' => 'weekly', 'weekdays' => [3]], 'date' => '2026-12-02']);
+    $exception = wireTask(['series_id' => $series['id'], 'occurrence_date' => '2026-12-09', 'date' => '2026-12-10']);
+
+    freePush([$series, $exception])->assertJsonPath('limited', [$series['id'], $exception['id']]);
+});
+
+test('below the limit an exception of an unknown series takes a slot', function () {
+    $orphan = wireTask(['series_id' => '0199e7a4-0000-7000-8000-000000000000', 'occurrence_date' => '2026-12-09']);
+
+    freePush([$orphan])->assertJsonPath('applied', [$orphan['id']])->assertJsonPath('free.createdThisWeek', 1);
+});
+
 test('a new tombstone does not count, but bringing it back to life does', function () {
     createFreeTasks(50);
     $tombstone = wireTask(['deleted_at' => '2026-12-02T12:00:00.000Z']);

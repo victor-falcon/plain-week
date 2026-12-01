@@ -200,8 +200,21 @@ test('a weekly subscriber stays weekly once Monthly exists', function () {
     expect(weeklySubscriber()->plan()?->value)->toBe('weekly');
 });
 
+test('a subscriber on a monthly price that is no longer the current one is still monthly', function () {
+    // The monthly price was replaced: the lookup key moved to a new price and the old one was archived.
+    $this->stripe->on('get', '/v1/prices/price_monthly_2025', ['id' => 'price_monthly_2025', 'object' => 'price', 'recurring' => ['interval' => 'month']]);
+    $user = monthlySubscriber();
+    $user->subscription('default')->forceFill(['stripe_price' => 'price_monthly_2025'])->save();
+
+    expect($user->plan()?->value)->toBe('monthly');
+
+    // The interval of a price never changes: it is asked once.
+    $user->plan();
+    expect(collect($this->stripe->requests)->where('path', '/v1/prices/price_monthly_2025'))->toHaveCount(1);
+});
+
 test('while Stripe cannot be reached a subscriber keeps access, shown as weekly', function () {
-    $this->stripe->on('get', '/v1/prices', fn () => throw new ApiConnectionException('Could not connect to Stripe'));
+    $this->stripe->on('get', '/v1/prices/price_monthly', fn () => throw new ApiConnectionException('Could not connect to Stripe'));
     $user = monthlySubscriber();
 
     expect($user->hasAccess())->toBeTrue()
