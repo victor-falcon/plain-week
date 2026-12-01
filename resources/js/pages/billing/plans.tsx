@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AuthFootnote, AuthSubmit } from '@/components/auth/auth-form';
 import { LegalLinks } from '@/components/billing/legal-links';
+import { monthlySavingBadge } from '@/components/billing/offers';
 import type { Offers } from '@/components/billing/offers';
 import {
     PromotionCodeField,
@@ -284,7 +285,7 @@ export default function Plans({ plans, processing }: Props) {
                             note={t('billing.monthlyNote')}
                             price={monthly.price}
                             priceNote={t('billing.perMonth')}
-                            badge={t('billing.monthlySaving')}
+                            badge={monthlySavingBadge(plans)}
                         />
                     )}
                     <PlanOption

@@ -3,6 +3,7 @@ import { Check, Code, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppLogoIcon from '@/components/app-logo-icon';
+import { monthlySavingBadge } from '@/components/billing/offers';
 import type { FeaturedCode, Offers } from '@/components/billing/offers';
 import { FloatingCard } from '@/components/floating-card';
 import { AgentPrompts } from '@/components/mcp-announcement/agent-prompts';
@@ -390,7 +391,7 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                         }
                         note={t('billing.monthlyNote')}
                         action={t('landing.chooseMonthly')}
-                        badge={t('billing.monthlySaving')}
+                        badge={known ? monthlySavingBadge(known) : undefined}
                         featured={monthlyCode}
                         emphasis="highlighted"
                     />

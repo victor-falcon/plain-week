@@ -24,17 +24,9 @@ export const billing = {
     'billing.monthly': 'Monthly',
     'billing.monthlyNote': 'Cancel anytime.',
     'billing.perMonth': 'per month',
-    /** Badge on Monthly: what it saves against Weekly. */
-    'billing.monthlySaving': 'Save 38 %',
     'billing.featureUnlimited': 'Unlimited tasks',
     'billing.featureSync': 'Sync between your devices',
     'billing.featureIntegrations': 'Google Calendar, AI agents and apps',
-    /** `{price}` is the monthly price. */
-    'billing.subscribeMonthly': 'Subscribe for {price} a month',
-    /** `{price}` is the weekly price. */
-    'billing.subscribeWeekly': 'Subscribe for {price} a week',
-    /** `{price}` is the lifetime price. */
-    'billing.buyLifetime': 'Buy for {price}',
     'billing.renewsMonthly':
         'Renews every month until you cancel it in Settings › Billing.',
     'billing.renewsWeekly':
