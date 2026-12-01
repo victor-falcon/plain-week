@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\Account\DeleteAccount;
-use App\Billing\FreeTier;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -28,10 +27,7 @@ class MeController extends Controller
 
         return response()->json([
             'user' => $user,
-            'account' => [
-                ...$user->accountSummary(),
-                'free' => FreeTier::appliesTo($user) ? FreeTier::summary($user) : null,
-            ],
+            'account' => $user->appAccountSummary(),
         ]);
     }
 

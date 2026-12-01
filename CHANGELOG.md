@@ -26,6 +26,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   zone; a new series counts as one task, exception rows and tombstones do not); new tasks over the limit are listed in
   the push response's `limited` and not stored, while edits, completions and deletes always pass. `GET /api/v1/me`
   gains `account.free: { weeklyLimit, createdThisWeek, resetsAt }`. The web sync stays paid-only.
+- **Google Play purchases (SaaS mode).** The Android app reports a purchase to `POST /api/v1/billing/google-play`; the
+  server verifies it with the Google Play Developer API (a service account: `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` or
+  `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH`, `GOOGLE_PLAY_PACKAGE_NAME`), acknowledges it and stores it in the new
+  `store_purchases` table. Real-time developer notifications from a Pub/Sub push subscription
+  (`POST /google-play/rtdn?token=…`, `GOOGLE_PLAY_RTDN_TOKEN`) keep it current: renewals, cancellations, expiries,
+  refunds. An active Play subscription or lifetime gives access everywhere (`account.plan` on the web and
+  `GET /api/v1/me`) and lifts the free tier. See docs/saas.md, "Google Play".
 
 ### Changed
 

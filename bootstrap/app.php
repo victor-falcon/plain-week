@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Billing\GooglePlayNotificationController;
 use App\Http\Controllers\Billing\WebhookController;
 use App\Http\Controllers\CalendarFeedController;
 use App\Http\Controllers\RobotsController;
@@ -38,6 +39,12 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::post('stripe/webhook', [WebhookController::class, 'handleWebhook'])
                 ->middleware(EnsureSaasEnabled::class)
                 ->name('cashier.webhook');
+
+            // Google Play real-time developer notifications from a Pub/Sub push subscription, outside the web group;
+            // the shared token in the URL is the credential.
+            Route::post('google-play/rtdn', GooglePlayNotificationController::class)
+                ->middleware(EnsureSaasEnabled::class)
+                ->name('google-play.rtdn');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -62,6 +69,6 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*', 'sync/*', 'stripe/*', 'mcp', 'oauth/token', 'oauth/register') || $request->expectsJson(),
+            fn (Request $request) => $request->is('api/*', 'sync/*', 'stripe/*', 'google-play/*', 'mcp', 'oauth/token', 'oauth/register') || $request->expectsJson(),
         );
     })->create();

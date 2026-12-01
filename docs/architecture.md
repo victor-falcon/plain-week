@@ -1072,6 +1072,20 @@ leading spaces in `text`) round-trip exactly.
 | `token_hash` | char(64), unique              | SHA-256 of the token in the feed URL, for the lookup                   |
 | `token`      | text                          | `encrypted` cast (`APP_KEY`), so Settings › Integrations shows the URL |
 
+`store_purchases`: purchases made in the native apps' stores and verified by the server (SaaS mode; see
+[saas.md](./saas.md#google-play)). Server-only, never synced.
+
+| Column            | Type                  | Notes                                                                                     |
+| ----------------- | --------------------- | ----------------------------------------------------------------------------------------- |
+| `user_id`         | foreign key → `users` | Cascades on user delete                                                                   |
+| `store`           | string(32)            | `App\Billing\Store`: `google_play` (`app_store` later)                                    |
+| `product_id`      | string(64)            | `plainweek_weekly`, `plainweek_monthly` or `plainweek_lifetime`                           |
+| `purchase_token`  | string(512)           | Unique with `store`: one purchase belongs to one account                                  |
+| `order_id`        | string, nullable      | The store's latest order id                                                               |
+| `state`           | string(32)            | `App\Billing\StorePurchaseState`; `active`, `canceled` and `grace_period` give access     |
+| `expires_at`      | datetime, nullable    | End of the paid period; null for lifetime                                                 |
+| `acknowledged_at` | datetime, nullable    | When the server acknowledged it (Google refunds purchases left unacknowledged for 3 days) |
+
 `push_subscriptions`: one per subscribed browser (see [Push notifications](#push-notifications)).
 
 | Column             | Type                  | Notes                                                                                      |
@@ -1455,14 +1469,15 @@ REST routes for native apps (the Tauri apps, [#98](https://github.com/victor-fal
 token clients, in `routes/api.php` (the `api` group under `/api`: no session, cookies or CSRF). They take the same
 Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and stay on when `MCP_ENABLED=false`.
 
-| Route                        | Name                 | What                                                                                                               |
-| ---------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/v1/me`             | `api.me`             | `{ user, account: { hasAccess, plan, free } }`, also without a plan, so an app can show a paywall                  |
-| `DELETE /api/v1/me`          | `api.me.destroy`     | Deletes the account like Settings › Profile ([Account deletion](#account-deletion)); `204`. Native app tokens only |
-| `POST /api/v1/sync/push`     | `api.sync.push`      | [`POST /sync/push`](#post-syncpush), the same `SyncController@push`                                                |
-| `GET /api/v1/sync/pull`      | `api.sync.pull`      | [`GET /sync/pull`](#get-syncpullcursorint-default-0limitint-11000-default-500), the same `SyncController@pull`     |
-| `GET /api/v1/auth/providers` | `api.auth.providers` | No token. `{ providers: { apple, google } }`: which [native sign-in](#native-sign-in) buttons to show              |
-| `POST /api/v1/auth/native`   | `api.auth.native`    | No token. [Native sign-in](#native-sign-in): an Apple or Google ID token for OAuth tokens                          |
+| Route                              | Name                      | What                                                                                                               |
+| ---------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v1/me`                   | `api.me`                  | `{ user, account: { hasAccess, plan, free } }`, also without a plan, so an app can show a paywall                  |
+| `DELETE /api/v1/me`                | `api.me.destroy`          | Deletes the account like Settings › Profile ([Account deletion](#account-deletion)); `204`. Native app tokens only |
+| `POST /api/v1/billing/google-play` | `api.billing.google-play` | SaaS mode. The Android app reports a Google Play purchase; see [saas.md](./saas.md#google-play)                    |
+| `POST /api/v1/sync/push`           | `api.sync.push`           | [`POST /sync/push`](#post-syncpush), the same `SyncController@push`                                                |
+| `GET /api/v1/sync/pull`            | `api.sync.pull`           | [`GET /sync/pull`](#get-syncpullcursorint-default-0limitint-11000-default-500), the same `SyncController@pull`     |
+| `GET /api/v1/auth/providers`       | `api.auth.providers`      | No token. `{ providers: { apple, google } }`: which [native sign-in](#native-sign-in) buttons to show              |
+| `POST /api/v1/auth/native`         | `api.auth.native`         | No token. [Native sign-in](#native-sign-in): an Apple or Google ID token for OAuth tokens                          |
 
 - **Getting a token.** Never with email and password. Either the user creates a personal token in Settings › Agents &
   apps and pastes it into the app, or the app runs OAuth 2.1 as a public client: it registers itself
@@ -1482,7 +1497,8 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
   as usual, and edits, completions, deletes, tombstones, exception rows and labels always pass. The response then also
   carries `free: { weeklyLimit, createdThisWeek, resetsAt }`. The rules (what counts, a series counts as one) are in
   [saas.md](./saas.md#free-accounts-on-the-app-api).
-- **Plan.** `account.plan` is `weekly`, `monthly`, `lifetime` or `null`. `account.free` is the free account's weekly
+- **Plan.** `account.plan` is `weekly`, `monthly`, `lifetime` or `null`, whether bought on the web or in Google Play
+  (the app reports a purchase with `POST /api/v1/billing/google-play`, see [saas.md](./saas.md#google-play)). `account.free` is the free account's weekly
   count (`{ weeklyLimit: 50, createdThisWeek, resetsAt }`, `resetsAt` the next Monday 00:00 in the user's time zone, as
   UTC) and `null` for an account with a plan or on a self-hosted instance.
 - **Errors** are always JSON. Without a valid token the answer is `401` with
