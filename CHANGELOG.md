@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **`users.lifetime_offer_seen_at`.** A nullable timestamp that records when the account was shown the one-time
+  Lifetime offer, so it is shown only once. Nothing reads or writes it yet.
 - **Sign in with Apple and Google from the apps.** `POST /api/v1/auth/native` takes the ID token the app got from Sign
   in with Apple or Google Sign-In, verifies it against the provider's keys, finds, links (by verified email) or creates
   the account, and returns the same OAuth tokens as the browser flow. `GET /api/v1/auth/providers` tells the app which

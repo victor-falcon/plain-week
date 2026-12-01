@@ -77,6 +77,9 @@ fix the card. A subscriber never gets a second subscription either: switching be
 the Stripe customer portal, which must list both prices as products customers can switch to (Dashboard › Settings ›
 Billing › Customer portal › Subscriptions).
 
+`users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
+offer is shown once; it has no effect on access.
+
 ## Free accounts on the App API
 
 The native apps (plain-week-apps) sync accounts without a plan, so a new user can plan for real before paying. The
