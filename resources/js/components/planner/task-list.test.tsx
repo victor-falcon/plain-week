@@ -196,14 +196,14 @@ describe('TaskList', () => {
             expect(await listTasksIn({ date: null })).toEqual([]);
         });
 
-        it('leaves a trailing date in the text', async () => {
+        it('leaves a date in the middle of the text', async () => {
             const user = userEvent.setup();
             render(<Day />);
 
             await user.click(screen.getByLabelText(LABEL));
-            await user.keyboard('Gym 31 Dec{Enter}');
+            await user.keyboard('Gym 31 Dec with Ana{Enter}');
 
-            await screen.findByRole('button', { name: 'Gym 31 Dec' });
+            await screen.findByRole('button', { name: 'Gym 31 Dec with Ana' });
         });
     });
 

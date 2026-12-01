@@ -37,6 +37,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The terms of service describe the Monthly plan and cancelling any subscription.
+- **Smart input reads weekdays, today/tomorrow and 12-hour times, at the start or the end.** A new task's text now
+  understands "today"/"hoy", "tomorrow"/"mañana", "the day after tomorrow"/"pasado mañana" and weekdays
+  ("thursday"/"thu", "jueves"/"jue", the next one on or after today), times like `4pm`, `4:30 p.m.`, `16h` and
+  `16h30` next to `17:30`, and the words that lead them ("on", "for", "el", "para el", "at", "a las 9"). Dates and
+  times are read at the end of the text too, not only at the start: "Dentista jueves 16:00" is "Dentista" on Thursday
+  at 16:00. A day word that belongs to the sentence ("por la mañana", "every Monday"), a duration ("Estudiar 2h") or a
+  name ("Lunch with Dom") stays as text.
 
 ### Fixed
 

@@ -60,14 +60,16 @@ describe('NewTaskRow smart title', () => {
         const { user } = await startTyping();
 
         expect(
-            screen.getByText('Start with a day or a time, add #label anywhere'),
+            screen.getByText(
+                'Add a day or a time at the start or end, #label anywhere',
+            ),
         ).toBeTruthy();
 
         await user.keyboard('Gym');
 
         expect(
             screen.queryByText(
-                'Start with a day or a time, add #label anywhere',
+                'Add a day or a time at the start or end, #label anywhere',
             ),
         ).toBeNull();
     });

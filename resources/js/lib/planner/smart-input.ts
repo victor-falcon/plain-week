@@ -1,6 +1,8 @@
 import type { LabelColor } from '@/lib/db/types';
-import { parseSmartDate } from './smart-date';
-import { parseSmartTime } from './smart-time';
+import { readSmartDate } from './smart-date';
+import { readLeading, readTrailing } from './smart-phrase';
+import type { EdgeMatch, PhraseReader } from './smart-phrase';
+import { readSmartTime } from './smart-time';
 import { findLabel, labelKey, labelTag } from './task-labels';
 import type { TaskLabelView } from './task-labels';
 
@@ -15,9 +17,9 @@ export type InProgressTag = SmartRange & {
 
 export type ParsedNewTask = {
     text: string;
-    /** 'YYYY-MM-DD', or null when the text does not start with a date. */
+    /** 'YYYY-MM-DD', or null when no date starts or ends the text. */
     date: string | null;
-    /** 'HH:mm', or null when the text does not start with a time. */
+    /** 'HH:mm', or null when no time starts or ends the text. */
     time: string | null;
     /** The colour of the first `#label` that names one, or null. */
     color: LabelColor | null;
@@ -70,8 +72,13 @@ function trim(tracked: Tracked): Tracked {
     };
 }
 
+/** The range in the original input of `tracked.text.slice(start, end)`. */
+function rangeOf(tracked: Tracked, start: number, end: number): SmartRange {
+    return { start: tracked.origin[start], end: tracked.origin[end - 1] + 1 };
+}
+
 /**
- * Takes the part a leading parser consumed (`rest` is what it left) off the
+ * Takes the phrase a leading reader matched (`rest` is what it left) off the
  * front of `tracked`, returning its range in the original input.
  */
 function takeLeading(
@@ -83,12 +90,46 @@ function takeLeading(
 
     return {
         tracked: trim(cut(tracked, 0, consumed)),
-        range: {
-            start: tracked.origin[0],
-            end: tracked.origin[length - 1] + 1,
-        },
+        range: rangeOf(tracked, 0, length),
     };
 }
+
+/**
+ * Takes the phrase a trailing reader matched (`rest` is what it left) off the
+ * end of `tracked`, returning its range in the original input.
+ */
+function takeTrailing(
+    tracked: Tracked,
+    rest: string,
+): { tracked: Tracked; range: SmartRange } {
+    const { text } = tracked;
+    // The phrase starts after the spaces and separator ("Dentist, tomorrow").
+    const start =
+        text.length - text.slice(rest.length).replace(/^[\s,;]+/u, '').length;
+
+    return {
+        tracked: trim(cut(tracked, rest.length, text.length)),
+        range: rangeOf(tracked, start, text.length),
+    };
+}
+
+type EdgeFind = { value: string; range: SmartRange };
+
+type Edge = {
+    read: (
+        text: string,
+        reader: PhraseReader<string>,
+    ) => EdgeMatch<string> | null;
+    take: (
+        tracked: Tracked,
+        rest: string,
+    ) => { tracked: Tracked; range: SmartRange };
+};
+
+const EDGES: readonly Edge[] = [
+    { read: readLeading, take: takeLeading },
+    { read: readTrailing, take: takeTrailing },
+];
 
 /** Removes `start..end` and the spaces on one side, so words stay one space apart. */
 function removeWord(tracked: Tracked, start: number, end: number): Tracked {
@@ -119,9 +160,12 @@ function removeWord(tracked: Tracked, start: number, end: number): Tracked {
  *   or its name, ignoring case, spaces and hyphens) sets the colour and is
  *   taken out of the text. Later tags, and `#words` naming no label, stay as
  *   text. A tag alone stays too: a task needs a title.
- * - Then a leading date and a leading time, in either order ("31 Dec 17:30
- *   Gym", "17:30 31 Dec Gym"), are taken out of the text. See
- *   `parseSmartDate` and `parseSmartTime`; `today` is 'YYYY-MM-DD'.
+ * - Then a date and a time at the start of what is left, in either order
+ *   ("31 Dec 17:30 Gym", "17:30 jueves Gym"), and then at its end
+ *   ("Dentista jueves 16:00", "Gym tomorrow at 4pm") are taken out of the
+ *   text, each at most once and never in the middle of it. A task keeps at
+ *   least one word as its title. See `readSmartDate` and `readSmartTime`;
+ *   `today` is 'YYYY-MM-DD'.
  *
  * `ranges` say where each recognized part is in `input`, and `tag` is the
  * `#word` the input ends with (no space after it yet), for the autocomplete.
@@ -165,44 +209,46 @@ export function parseNewTaskInput(
 
     tracked = trim(tracked);
 
-    let date: string | null = null;
-    let time: string | null = null;
-    let dateRange: SmartRange | null = null;
-    let timeRange: SmartRange | null = null;
+    const readDate: PhraseReader<string> = (phrase, before) =>
+        readSmartDate(phrase, before, today);
+    const found: Record<'date' | 'time', EdgeFind | null> = {
+        date: null,
+        time: null,
+    };
+    const readers = { date: readDate, time: readSmartTime };
 
-    // Two passes, so either may come first; each is taken at most once.
-    for (let pass = 0; pass < 2; pass++) {
-        if (date === null) {
-            const parsed = parseSmartDate(tracked.text, today);
+    // The start first, then the end; at each, two passes so either may come
+    // first. Each is taken at most once.
+    for (const edge of EDGES) {
+        for (let pass = 0; pass < 2; pass++) {
+            for (const part of ['date', 'time'] as const) {
+                if (found[part] !== null) {
+                    continue;
+                }
 
-            if (parsed.date !== null) {
-                date = parsed.date;
-                ({ tracked, range: dateRange } = takeLeading(
-                    tracked,
-                    parsed.text,
-                ));
-            }
-        }
+                const match = edge.read(tracked.text, readers[part]);
 
-        if (time === null) {
-            const parsed = parseSmartTime(tracked.text);
-
-            if (parsed.time !== null) {
-                time = parsed.time;
-                ({ tracked, range: timeRange } = takeLeading(
-                    tracked,
-                    parsed.text,
-                ));
+                if (match !== null) {
+                    const taken = edge.take(tracked, match.rest);
+                    found[part] = { value: match.value, range: taken.range };
+                    tracked = taken.tracked;
+                }
             }
         }
     }
 
+    const { date, time } = found;
+
     return {
         text: tracked.text,
-        date,
-        time,
+        date: date?.value ?? null,
+        time: time?.value ?? null,
         color,
-        ranges: { date: dateRange, time: timeRange, label: labelRange },
+        ranges: {
+            date: date?.range ?? null,
+            time: time?.range ?? null,
+            label: labelRange,
+        },
         tag,
     };
 }
