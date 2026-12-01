@@ -71,7 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   The landing card recommends Monthly with Weekly next to it, no longer offers Lifetime (it is only offered after
   declining them), and says what a free account gets; its copy and FAQ no longer say sync is paid only. A plan picked
   on the landing card opens the plan choice once the new account reaches the planner.
-- **New prices on the hosted Plain Week.** Weekly €2.99, Monthly €7.99 (recommended) and Lifetime €49.99 (the
+- **New prices on plainweek.eu.** Weekly €2.99, Monthly €7.99 (recommended) and Lifetime €49.99 (the
   one-time offer). Prices are Stripe configuration (the `plainweek_*` lookup keys), not code: other SaaS instances
   show whatever their own Stripe prices say.
 - A `402` from the sync endpoints (an older server) only pauses sync (grey dot) instead of sending the planner to

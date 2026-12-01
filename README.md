@@ -10,7 +10,8 @@
   <strong>Your week, plain and simple.</strong><br>
   <strong>One week on one screen. Local-first and private: no account needed, your tasks stay in your browser and it
   works offline. Free and MIT licensed.</strong><br>
-  Free in your browser and on your own server; optional sync across devices on plainweek.eu is a paid plan.
+  Free in your browser and on your own server; sync across devices on plainweek.eu is free for 5 new tasks a week,
+  and a plan lifts the limit.
 </p>
 
 <p align="center">
@@ -67,7 +68,8 @@
 - 📴 **Offline-first and installable.** Data lives in IndexedDB; the app loads and works without a connection and installs
   as an app (PWA).
 - 🔄 **Optional account and sync.** Start as a guest, fully local. Create an account on your own server, or on
-  [plainweek.eu](https://plainweek.eu) (paid), to sync between devices; your local work comes with you.
+  [plainweek.eu](https://plainweek.eu) (free for 5 new tasks a week, unlimited with a plan), to sync between devices;
+  your local work comes with you.
 - 📦 **Export and import.** With an account, download all your tasks as JSON from Settings › Data and bring them back on
   any instance.
 - 🌗 **Light and dark mode, right-to-left layouts.**
