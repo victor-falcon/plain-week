@@ -401,14 +401,14 @@ checked, and the App Store Server API is not called. A missing or unreadable roo
 `{ "signed_transactions": [...] }` (up to 50) for a restore, with a Bearer token like the rest of the App API (it works
 without a plan). The app sends it after a purchase, at launch (`Transaction.currentEntitlements`) and on a restore.
 
-| Status | When                                                                                                                       |
-| ------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `200`  | `{ purchases: [{ productId, state, expiresAt }], account: { hasAccess, plan, free } }`                                     |
-| `422`  | Invalid request (Laravel's validation shape), or `code: invalid_transaction` with the `reason`: a JWS that does not verify |
-| `409`  | `code: purchase_owned_by_another_account`: a purchase that still gives access is linked to another account                 |
-| `404`  | SaaS mode off                                                                                                              |
+| Status | When                                                                                                                                           |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | `{ purchases: [{ productId, state, expiresAt }], account: { hasAccess, plan, free } }`                                                         |
+| `422`  | Invalid request (Laravel's validation shape), or `code: invalid_transaction`: no transaction sent verifies (`reason` says why, for developers) |
+| `409`  | `code: purchase_owned_by_another_account`: a purchase that still gives access is linked to another account                                     |
+| `404`  | SaaS mode off                                                                                                                                  |
 
-All or none: nothing is stored when one is refused. A purchase gives access to one account, the first that sends it;
+In a restore, a transaction that does not verify (a Sandbox one while they are off, a product no longer sold) is skipped; a purchase owned by another account refuses the whole request, and nothing is stored then. A purchase gives access to one account, the first that sends it;
 restoring on another Plain Week account answers `409` (the app should say the purchase belongs to another account and
 offer to sign in with it). A purchase linked to another account that no longer gives access (expired, revoked) is
 skipped instead, since a restore sends the whole history. Deleting the account deletes its rows, so the next account

@@ -100,6 +100,15 @@ test('turning auto-renew off keeps access until the expiry', function () {
 
     expect(storedAppStorePurchase()->state)->toBe(StorePurchaseState::Canceled)
         ->and($user->refresh()->hasAccess())->toBeTrue();
+
+    // The app's copy of the same transaction, signed later, carries no renewal info: it stays canceled.
+    usePassportKeys();
+    Passport::actingAs($user);
+    $this->postJson(route('api.billing.app-store'), ['signed_transaction' => $this->appStore->transaction([
+        'purchaseDate' => FakeAppStore::ms(now()->subMonth()),
+        'expiresDate' => FakeAppStore::ms(now()->addMonth()),
+        'signedDate' => FakeAppStore::ms(now()->addSecond()),
+    ])])->assertOk()->assertJsonPath('purchases.0.state', 'canceled');
 });
 
 test('an expired subscription stops giving access', function () {

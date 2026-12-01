@@ -91,6 +91,21 @@ test('a restore sends several transactions at once, and lifetime wins', function
         ->assertJsonPath('account.plan', 'lifetime');
 });
 
+test('a restore skips transactions that do not verify, unless none does', function () {
+    $user = User::factory()->create();
+    $foreign = (new FakeAppStore)->transaction();
+
+    reportAppStorePurchase($user, [$foreign, $this->appStore->lifetime()])
+        ->assertOk()
+        ->assertJsonCount(1, 'purchases')
+        ->assertJsonPath('account.plan', 'lifetime');
+
+    reportAppStorePurchase($user, [$foreign])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'invalid_transaction')
+        ->assertJsonPath('errors.signed_transactions.0', 'The App Store transaction could not be verified.');
+});
+
 test('sending the same purchase again changes nothing', function () {
     $user = User::factory()->create();
     $transaction = $this->appStore->transaction();
@@ -262,6 +277,7 @@ test('the body needs one or more signed transactions', function (array $body) {
     'nothing' => [[]],
     'an empty list' => [['signed_transactions' => []]],
     'not strings' => [['signed_transactions' => [['a' => 1]]]],
+    'both forms' => [['signed_transaction' => 'a', 'signed_transactions' => ['b']]],
 ]);
 
 test('the endpoint needs a token, and does not exist outside SaaS mode', function () {

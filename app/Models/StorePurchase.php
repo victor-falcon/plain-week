@@ -34,7 +34,7 @@ use Illuminate\Support\Carbon;
 #[Hidden(['purchase_token'])]
 class StorePurchase extends Model
 {
-    /** Days a subscription in its grace period keeps access after `expires_at` (Google allows at most 30). */
+    /** Days a subscription in its grace period keeps access after `expires_at` (Google allows at most 30; Apple's are shorter). */
     private const int GRACE_PERIOD_DAYS = 30;
 
     /**
@@ -65,7 +65,7 @@ class StorePurchase extends Model
     /**
      * Whether it gives access now: a state that does (active, canceled, grace period) and, for a subscription, a paid
      * period that has not ended. Lifetime has no end. In its grace period a subscription's `expires_at` may already be
-     * past: it keeps access until Google says it is on hold, or at most 30 days after.
+     * past: it keeps access until the store says it is on hold or expired, or at most 30 days after.
      */
     public function grantsAccess(): bool
     {

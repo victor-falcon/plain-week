@@ -139,10 +139,14 @@ class AppStorePurchases
 
         $state = self::state($transaction, $renewalInfo);
 
-        // The app's copy carries no renewal info: it never ends a grace period a notification started.
-        if ($fromApp && $state === StorePurchaseState::Expired
-            && $purchase->state === StorePurchaseState::GracePeriod && $purchase->order_id === $transaction->transactionId) {
-            $state = StorePurchaseState::GracePeriod;
+        // The app's copy carries no renewal info: for the same transaction it keeps what a notification said about the
+        // renewal (auto-renew off, a grace period that has not ended).
+        if ($fromApp && $purchase->order_id === $transaction->transactionId) {
+            $state = match (true) {
+                $state === StorePurchaseState::Expired && $purchase->state === StorePurchaseState::GracePeriod => StorePurchaseState::GracePeriod,
+                $state === StorePurchaseState::Active && $purchase->state === StorePurchaseState::Canceled => StorePurchaseState::Canceled,
+                default => $state,
+            };
         }
 
         $purchase->forceFill([
