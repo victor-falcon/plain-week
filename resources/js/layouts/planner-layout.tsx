@@ -6,6 +6,7 @@ import { InstallAppDialog } from '@/components/install-app/install-app-card';
 import { KeyboardCursorProvider } from '@/components/planner/keyboard-cursor';
 import { PlannerDnd } from '@/components/planner/planner-dnd';
 import { PlannerHeader } from '@/components/planner/planner-header';
+import { PushPrompt } from '@/components/planner/push-prompt';
 import { ScopePromptProvider } from '@/components/planner/scope-prompt';
 import { ShortcutsDialog } from '@/components/planner/shortcuts-dialog';
 import { TaskDialog } from '@/components/planner/task-dialog/task-dialog';
@@ -95,6 +96,7 @@ export default function PlannerLayout({ children }: { children: ReactNode }) {
                     <ShortcutsDialog canOpenSettings={signedIn} />
                     <InstallAppDialog />
                     <LimitSheet />
+                    <PushPrompt waiting={openTaskId !== null} />
                     {children}
                 </KeyboardCursorProvider>
             </ScopePromptProvider>

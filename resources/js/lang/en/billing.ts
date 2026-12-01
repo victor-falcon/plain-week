@@ -87,4 +87,25 @@ export const billing = {
     'billing.subscribeWeekly': 'Subscribe for {price} a week',
     'billing.buyLifetime': 'Buy for {price}',
     'billing.notNowButton': 'Not now',
+    /** The one-time Lifetime offer after "Continue free". */
+    'billing.offerBadge': 'One-time payment',
+    'billing.offerTitle': 'Pay once and forget about it',
+    'billing.offerDescription':
+        'Before you continue free: Lifetime, no subscription and no 5-tasks-a-week limit. Costs about the same as 6 months of Monthly.',
+    /** After the Lifetime price: "€49.99 once". */
+    'billing.once': 'once',
+    /** The celebration after a payment. `{name}` is the user's first name. */
+    'billing.celebrationTitle': "It's yours, {name}!",
+    /** The celebration title when the account has no name. */
+    'billing.celebrationTitleNoName': "It's yours!",
+    /** `{plan}` is the plan's name (Monthly, Weekly, Lifetime). */
+    'billing.celebrationDescription':
+        'Your {plan} plan is active and your week now syncs with all your devices.',
+    /** The celebration when the plan is not known yet. */
+    'billing.celebrationDescriptionNoPlan':
+        'Your plan is active and your week now syncs with all your devices.',
+    'billing.nextStep': 'Next step',
+    'billing.nextStepReminder':
+        "Add a time to a task and we'll remind you 5 minutes before.",
+    'billing.goToMyWeek': 'Go to my week',
 } as const;

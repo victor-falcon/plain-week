@@ -507,6 +507,13 @@ action.
   notifications off on this device until they are turned on again.
 - Requests use the Wayfinder helpers (`@/routes/notifications/subscriptions`) and also send `X-Timezone`, like sync,
   so the server knows the time zone before the first notification is due.
+- **Contextual prompt** (`lib/notifications/prompt.ts`, `components/planner/push-prompt.tsx`): saving a task with a
+  time (the new-task row, or the time picker in the task dialog) calls `pushPromptStore.offer(text)`. The planner's
+  `PushPrompt` asks "Remind you before «task»?" only when the user is signed in, the instance has Web Push and this
+  browser is `supported`, has never been asked for the permission (`default`) and is not subscribed; otherwise it drops
+  the offer and a later timed task tries again. It waits while the task dialog is open. "Remind me" runs `enable(key)`,
+  "Not now" (or Esc) does nothing; either answer sets `plain-week.push-prompt-answered` in `localStorage`, so each
+  device is asked at most once.
 
 ### Guest onboarding: demo tasks
 

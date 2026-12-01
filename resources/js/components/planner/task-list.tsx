@@ -18,6 +18,7 @@ import { TaskRow } from '@/components/planner/task-row';
 import { allowsNewTask } from '@/lib/billing/free-limit';
 import { createTask, toggleDone } from '@/lib/db/tasks';
 import type { TaskPlacement } from '@/lib/db/tasks';
+import { pushPromptStore } from '@/lib/notifications/prompt';
 import type { PlannerTask } from '@/lib/recurrence/expand';
 import { placementKey } from '@/lib/planner/drop';
 import { formatShortDate, formatWeekday } from '@/lib/planner/format';
@@ -122,6 +123,11 @@ export function TaskList({
             .then((created) => {
                 if (!created) {
                     return;
+                }
+
+                // A reminder is what a time is for: offer notifications on this device.
+                if (time) {
+                    pushPromptStore.offer(text);
                 }
 
                 if (leavesList) {

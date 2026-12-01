@@ -222,8 +222,22 @@ renews ("Renews every month until you cancel it in Settings › Billing.", "One 
 link button) reveals a promotion code `Input` with an outline "Apply" button; a valid code shows "PWFRIENDS26 applied:
 €3.99 today." and the button takes that price, an invalid one an inline error (see
 [saas.md](./saas.md#promotion-codes)). "Continue free" (a ghost button with "5 tasks a week" under it) goes to the
-planner as a free account. The card has no close button and Esc does nothing: the ways out are a plan, "Continue free"
-or "Log out".
+planner as a free account; the first time an account presses it, the [Lifetime offer card](#lifetime-offer-card)
+opens instead. The card has no close button and Esc does nothing: the ways out are a plan, "Continue free" or "Log out".
+
+### Lifetime offer card
+
+`components/billing/lifetime-offer-card.tsx`, rendered by `/plans` in place of the plan choice on an account's first
+"Continue free" (`lifetimeOfferSeen` false; see [saas.md](./saas.md#product-rules)). A default 480px `FloatingCard`
+with no close button (like the plan choice), titled "Pay once and forget about it":
+
+| Part        | Content and style                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Top bar     | A "One-time payment" `bg-foreground` `Badge`                                                                              |
+| Description | "Before you continue free: Lifetime, no subscription and no 5-tasks-a-week limit. Costs about the same as 6 months…"      |
+| Price       | The Lifetime price from the `plans` prop, centered, `text-5xl font-bold`, then "once" in `text-muted-foreground`          |
+| Actions     | "Buy for €49.99" (`AuthSubmit`, focused on open; Lifetime checkout), "One payment. No renewals.", "Continue free" (ghost) |
+| Footer      | Legal links                                                                                                               |
 
 ### OAuth consent card
 
@@ -303,6 +317,7 @@ button) writes `localStorage` `plain-week.mcp-announcement-seen` and it never op
 At most one card opens by itself per page load, in this order (`pages/planner.tsx`):
 
 1. the landing card (guests, SaaS mode): the other two wait for the next load (`deferToNextLoad()` on both stores);
+   the [celebration card](#celebration-card) after a payment takes the turn the same way;
 2. the MCP announcement (signed in, MCP on, not seen): the install card waits for the next load;
 3. the install mobile app card (a desktop's first visit).
 
@@ -316,6 +331,35 @@ on their next load. It is a default 480px `FloatingCard` titled "Your AI agent c
 | Requests    | Two example requests as quoted `bg-muted` bubbles (`AgentPrompts`, shared with the landing card)                                                                  |
 | Note        | "Set it up in Settings › Agents & apps." or, in SaaS mode without a plan (`account.hasAccess` false), "It comes with the sync plan. Once you have it, set it up…" |
 | Actions     | "Not now" (outline pill) and "Connect an agent" to `/settings/agents` (`bg-foreground` pill, focused on open); "See plans" to `/plans` without a plan             |
+
+### Celebration card
+
+`components/billing/celebration-card.tsx`: after a successful payment the planner page floats it once, from the
+`celebration` flash (`{ plan }`) the server sets (see [saas.md](./saas.md#product-rules)). It takes the page load's
+turn: the MCP announcement and the install card wait for the next load. A centered (`text-center`) default
+`FloatingCard`, closed by "Go to my week" or Esc:
+
+| Part        | Content and style                                                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Icon        | A `PartyPopper` in an 80px `bg-foreground` circle that zooms in (`animate-in zoom-in-50`, none with reduced motion)                             |
+| Title       | "It's yours, {first name}!" ("It's yours!" without a name)                                                                                      |
+| Description | "Your Monthly plan is active and your week now syncs with all your devices." (Weekly, Lifetime)                                                 |
+| Next step   | Only with Web Push: "NEXT STEP" label, then a `bg-muted` rounded row with a bell: "Add a time to a task and we'll remind you 5 minutes before." |
+| Action      | "Go to my week" (`AuthSubmit`, focused on open)                                                                                                 |
+
+### Notifications prompt
+
+`components/planner/push-prompt.tsx`, mounted by the planner layout: the first time a signed-in user saves a task with
+a time, on an instance with Web Push, in a browser that can still be asked (see
+[architecture.md](./architecture.md#notifications-client)). It waits until the task dialog is closed. A default
+`FloatingCard` without a close button (Esc is "Not now"):
+
+| Part        | Content and style                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Icon        | A `Bell` in a 48px `bg-muted` circle                                                                                      |
+| Title       | "Remind you before «Dentist»?" (`text-2xl`), with the task's text                                                         |
+| Description | "5 minutes before every timed task, and a summary every morning. Nothing else."                                           |
+| Actions     | "Not now" (outline pill) and "Remind me" (`bg-foreground` pill, focused on open, spinner while subscribing), side by side |
 
 ## Planner layout
 

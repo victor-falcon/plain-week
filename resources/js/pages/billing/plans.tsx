@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { AuthFootnote, AuthSubmit } from '@/components/auth/auth-form';
 import { LegalLinks } from '@/components/billing/legal-links';
 import { monthlySavingBadge } from '@/components/billing/offers';
+import { LifetimeOfferCard } from '@/components/billing/lifetime-offer-card';
 import type { Offers } from '@/components/billing/offers';
 import {
     PromotionCodeField,
@@ -27,6 +28,8 @@ import { t } from '@/lib/i18n';
 type Props = {
     plans: Offers;
     processing: boolean;
+    /** The one-time Lifetime offer after "Continue free" was already shown to this account. */
+    lifetimeOfferSeen: boolean;
 };
 
 const POLL_LIMIT_MS = 60_000;
@@ -178,11 +181,13 @@ function initialPlan(plans: Offers): Plan {
 /**
  * The paywall (SaaS mode), like the native apps' plans step: Monthly
  * (recommended) or Weekly, and a visible way out to the free account
- * ("Continue free", back to the planner). Lifetime is not offered here. A
- * floating card over the planner; guests never see it.
+ * ("Continue free", back to the planner). Lifetime is not offered here: the
+ * first "Continue free" of an account opens the one-time Lifetime offer
+ * instead of the planner. A floating card over the planner; guests never
+ * see it.
  */
-export default function Plans({ plans, processing }: Props) {
-    const { weekly, monthly, featured } = plans;
+export default function Plans({ plans, processing, lifetimeOfferSeen }: Props) {
+    const { lifetime, weekly, monthly, featured } = plans;
     // Read once: the plan picked on the landing card is forgotten on opening.
     const [plan, setPlan] = useState<Plan>(() => initialPlan(plans));
     const { start, pending } = useCheckout();
@@ -191,6 +196,7 @@ export default function Plans({ plans, processing }: Props) {
     const logOut = useLogout();
     const savedTasks = useSavedTaskCount();
     const applied = promotion.appliedTo(plan);
+    const [offering, setOffering] = useState(false);
 
     /**
      * The code shown on the landing card comes typed in on its plan (the
@@ -236,6 +242,15 @@ export default function Plans({ plans, processing }: Props) {
                 }
             },
         });
+
+    if (offering) {
+        return (
+            <>
+                <Head title={t('billing.offerTitle')} />
+                <LifetimeOfferCard price={lifetime.price} />
+            </>
+        );
+    }
 
     return (
         <>
@@ -324,7 +339,17 @@ export default function Plans({ plans, processing }: Props) {
                     variant="ghost"
                     className="h-auto flex-col gap-0.5 rounded-2xl py-2.5"
                 >
-                    <Link href={home()} data-test="continue-free">
+                    <Link
+                        href={home()}
+                        data-test="continue-free"
+                        onClick={(event) => {
+                            // The first time, the Lifetime offer opens instead of the planner.
+                            if (!lifetimeOfferSeen) {
+                                event.preventDefault();
+                                setOffering(true);
+                            }
+                        }}
+                    >
                         <span className="text-base font-semibold">
                             {t('billing.continueFree')}
                         </span>

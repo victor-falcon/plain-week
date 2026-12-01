@@ -161,6 +161,12 @@ export const settings = {
         'Could not turn on notifications. Reload the page and try again.',
     'settings.notifications.offline':
         "You're offline. Turn notifications on once you're back online.",
+    /** The one-time prompt after the first task with a time. `{task}` is its text. */
+    'settings.notifications.promptTitle': 'Remind you before «{task}»?',
+    'settings.notifications.promptDescription':
+        '5 minutes before every timed task, and a summary every morning. Nothing else.',
+    'settings.notifications.promptAccept': 'Remind me',
+    'settings.notifications.promptDismiss': 'Not now',
     'settings.notifications.deviceLabel': 'Notifications on this device',
     'settings.notifications.deviceHint':
         'Turn them on on each phone or computer where you want them. Signing out turns them off here.',

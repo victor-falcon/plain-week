@@ -30,7 +30,14 @@ class BillingController extends Controller
             return $this->prices($catalog, $promotionCodes);
         }
 
-        if ($this->user($request)->hasAccess()) {
+        $user = $this->user($request);
+
+        if ($user->hasAccess()) {
+            // The polling of a payment Stripe had not confirmed yet ends here: the planner celebrates it.
+            if ($request->boolean('processing')) {
+                $this->celebrate($user);
+            }
+
             return to_route('home');
         }
 
@@ -38,6 +45,8 @@ class BillingController extends Controller
             'plans' => $this->offers($catalog, $promotionCodes),
             // Back from Checkout before Stripe confirmed the payment: the page polls until access starts.
             'processing' => $request->boolean('processing'),
+            // The one-time Lifetime offer after "Continue free" was already shown to this account.
+            'lifetimeOfferSeen' => $user->lifetime_offer_seen_at !== null,
         ]);
     }
 
@@ -133,12 +142,26 @@ class BillingController extends Controller
         $sessionId = $request->query('session_id');
 
         if (is_string($sessionId) && $fulfill->forUser($user, $sessionId)) {
-            Inertia::flash('toast', ['type' => 'success', 'message' => __('Thanks! Your tasks now sync across your devices.')]);
+            $this->celebrate($user);
 
             return to_route('home');
         }
 
         return to_route('billing.plans', ['processing' => 1]);
+    }
+
+    /**
+     * The one-time Lifetime offer after "Continue free" was shown: it never
+     * opens again by itself for this account. Only the first call sets it.
+     */
+    public function lifetimeOfferSeen(Request $request): HttpResponse
+    {
+        User::query()
+            ->whereKey($this->user($request)->getKey())
+            ->whereNull('lifetime_offer_seen_at')
+            ->update(['lifetime_offer_seen_at' => now()]);
+
+        return response()->noContent();
     }
 
     /**
@@ -175,6 +198,14 @@ class BillingController extends Controller
         abort_unless($user->hasStripeId(), 404);
 
         return Inertia::location($user->billingPortalUrl(route('billing.edit')));
+    }
+
+    /**
+     * The planner shows the celebration card once, on the next page (a flash).
+     */
+    private function celebrate(User $user): void
+    {
+        Inertia::flash('celebration', ['plan' => $user->plan()?->value]);
     }
 
     /**

@@ -240,7 +240,9 @@ test('a paid lifetime checkout grants access on return, before the webhook', fun
         'metadata' => ['plan' => 'lifetime'], 'subscription' => null,
     ]);
 
-    $this->get(route('billing.success', ['session_id' => 'cs_paid']))->assertRedirect(route('home'));
+    $this->get(route('billing.success', ['session_id' => 'cs_paid']))
+        ->assertRedirect(route('home'))
+        ->assertInertiaFlash('celebration', ['plan' => 'lifetime']);
 
     expect($user->refresh())
         ->hasLifetime()->toBeTrue()
@@ -256,7 +258,9 @@ test('a completed weekly checkout stores the subscription on return', function (
         'subscription' => stripeSubscription(),
     ]);
 
-    $this->get(route('billing.success', ['session_id' => 'cs_weekly']))->assertRedirect(route('home'));
+    $this->get(route('billing.success', ['session_id' => 'cs_weekly']))
+        ->assertRedirect(route('home'))
+        ->assertInertiaFlash('celebration', ['plan' => 'weekly']);
 
     expect($user->refresh()->plan()?->value)->toBe('weekly');
     push([wireTask()])->assertOk();
@@ -271,7 +275,8 @@ test('an unconfirmed or foreign checkout session waits on the paywall', function
     ]);
 
     $this->get(route('billing.success', ['session_id' => 'cs_other']))
-        ->assertRedirect(route('billing.plans', ['processing' => 1]));
+        ->assertRedirect(route('billing.plans', ['processing' => 1]))
+        ->assertInertiaFlashMissing('celebration');
 
     expect($user->refresh()->hasAccess())->toBeFalse();
     $this->get(route('billing.plans', ['processing' => 1]))
@@ -280,6 +285,22 @@ test('an unconfirmed or foreign checkout session waits on the paywall', function
     'another customer' => [['customer' => 'cus_other', 'status' => 'complete', 'payment_status' => 'paid']],
     'payment pending' => [['customer' => 'cus_test', 'status' => 'complete', 'payment_status' => 'unpaid']],
 ]);
+
+test('the paywall polling ends on the planner with the celebration once the payment is confirmed', function () {
+    $this->actingAs(User::factory()->create(['lifetime_purchased_at' => now()]));
+
+    $this->get(route('billing.plans', ['processing' => 1]))
+        ->assertRedirect(route('home'))
+        ->assertInertiaFlash('celebration', ['plan' => 'lifetime']);
+});
+
+test('an account with a plan that opens the paywall goes to the planner without a celebration', function () {
+    $this->actingAs(User::factory()->create(['lifetime_purchased_at' => now()]));
+
+    $this->get(route('billing.plans'))
+        ->assertRedirect(route('home'))
+        ->assertInertiaFlashMissing('celebration');
+});
 
 test('Settings › Billing shows the weekly plan with its renewal date and the lifetime upgrade', function () {
     $this->actingAs(weeklySubscriber());
