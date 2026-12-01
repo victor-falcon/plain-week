@@ -43,6 +43,16 @@ const API = {
         'https://plainweek.test/.well-known/oauth-authorization-server',
 };
 
+const FREE_ACCOUNT = {
+    hasAccess: false,
+    plan: null,
+    free: {
+        weeklyLimit: 5,
+        createdThisWeek: 2,
+        resetsAt: '2026-12-07T00:00:00Z',
+    },
+};
+
 function renderPage(
     props: Partial<Parameters<typeof Agents>[0]> = {},
 ): ReturnType<typeof userEvent.setup> {
@@ -84,9 +94,7 @@ describe('Settings › Agents & apps', () => {
         expect(screen.getByRole('button', { name: 'Copy URL' })).toBeTruthy();
         expect(screen.getByText('No personal tokens yet.')).toBeTruthy();
         expect(screen.getByText('No apps connected yet.')).toBeTruthy();
-        expect(
-            screen.queryByText('Agents and apps need a paid plan'),
-        ).toBeNull();
+        expect(screen.queryByText('AI agents need a paid plan')).toBeNull();
     });
 
     it('shows a new token once and fills it into the Claude Code command', async () => {
@@ -201,13 +209,26 @@ describe('Settings › Agents & apps', () => {
         ).toBe('/settings/agents?activity_page=2');
     });
 
-    it('says a plan is needed in SaaS mode without one', () => {
-        page.props = { account: { hasAccess: false, plan: null } };
+    it('says agents need a plan and apps work on the free plan in SaaS mode without one', () => {
+        page.props = { account: FREE_ACCOUNT };
         renderPage();
 
+        expect(screen.getByText('AI agents need a paid plan')).toBeTruthy();
         expect(
-            screen.getByText('Agents and apps need a paid plan'),
+            screen.getByText(
+                /Apps work on the free plan, with up to 5 new tasks a week/,
+            ),
         ).toBeTruthy();
+        expect(
+            screen.getByRole('link', { name: 'choose a plan' }),
+        ).toBeTruthy();
+    });
+
+    it('says nothing about plans to a free account without the MCP server', () => {
+        page.props = { account: FREE_ACCOUNT };
+        renderPage({ mcpUrl: null });
+
+        expect(screen.queryByText('AI agents need a paid plan')).toBeNull();
     });
 
     it('shows the app API setup with the new token in the header', async () => {
