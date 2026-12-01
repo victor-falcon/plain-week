@@ -120,3 +120,19 @@ test('an account with a plan is never limited and the response is unchanged', fu
         ->assertJsonMissingPath('limited')
         ->assertJsonMissingPath('free');
 });
+
+test('a task made at the very instant the account was created counts', function () {
+    $task = newTask(['created_at' => '2026-12-02T12:00:00.000Z']);
+
+    push([$task])->assertJsonPath('applied', [$task['id']])->assertJsonPath('free.createdThisWeek', 1);
+});
+
+test('a guest\'s tasks pushed while the account had a plan do not count once it lapses', function () {
+    $subscriber = weeklySubscriber();
+    $this->actingAs($subscriber);
+    push([guestTask()])->assertOk()->assertJsonMissingPath('free');
+
+    $subscriber->subscription('default')->forceFill(['stripe_status' => 'canceled', 'ends_at' => now()->subMinute()])->save();
+
+    push([])->assertJsonPath('free.createdThisWeek', 0);
+});

@@ -156,7 +156,14 @@ plan lapses in the same week. No migration: `counted_at` already existed.
 
 Accepted risk: it trusts the client's `created_at`. A custom client could backdate new tasks to dodge the limit; the
 official clients set it when the task is made. The limit is a nudge to upgrade, not a security boundary, so the
-simpler rule wins.
+simpler rule wins. Two consequences of comparing a device's clock with the server's, also accepted:
+
+- A device whose clock runs behind exempts the tasks it makes in that gap right after signing up; one that runs ahead
+  counts a guest's tasks made in that gap before. Those over the limit are `limited`, not lost: the client keeps them
+  pending.
+- The rule is about the account's age, not about the first sync: a guest's tasks made on another device before the
+  account existed never count whenever they arrive, while a guest session started after it (a new browser, after
+  logging out) counts like any new task.
 
 ## Routes
 

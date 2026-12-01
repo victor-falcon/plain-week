@@ -11,7 +11,7 @@ use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
 
 /**
- * `tools/call` behind the same entitlement as sync (`User::hasAccess()`, see
+ * `tools/call` behind the paid plan (`User::hasAccess()`, like
  * EnsureHasAccess): in SaaS mode an account without a paid plan gets a tool
  * error (`isError: true`) the agent can relay, with the link to the plans.
  * Listing tools stays open, so an agent can still connect and explain it.
