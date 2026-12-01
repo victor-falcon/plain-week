@@ -156,7 +156,7 @@ test('the consent card shows the app, the account and where it goes back to', fu
         ->assertInertia(fn (Assert $page) => $page
             ->component('oauth/authorize')
             ->where('client.name', 'Claude')
-            ->where('account.email', 'ada@example.com')
+            ->where('auth.user.email', 'ada@example.com')
             ->where('redirectHost', 'claude.ai')
             ->where('state', 'state-123')
             ->has('authToken')

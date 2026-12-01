@@ -43,12 +43,14 @@ function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
 
 /**
  * SaaS mode: the account has no paid plan (never had one, or it ended), so
- * the server refuses to sync. Local data stays; the user picks a plan.
+ * the server refuses to sync. Local data stays; the user picks a plan. Never
+ * from an OAuth consent card: an app's free account may still connect.
  */
 function showPaywall(): void {
     const paywall = plans.url();
+    const path = window.location.pathname;
 
-    if (!loggingOut && window.location.pathname !== paywall) {
+    if (!loggingOut && path !== paywall && !path.startsWith('/oauth/')) {
         window.location.assign(paywall);
     }
 }

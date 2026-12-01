@@ -2,7 +2,6 @@
 
 namespace App\Agents;
 
-use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Laravel\Passport\Client;
@@ -22,13 +21,14 @@ final class AuthorizationPage
     {
         /** @var Client $client */
         $client = $parameters['client'];
-        /** @var User $user */
-        $user = $parameters['user'];
         /** @var Request $request */
         $request = $parameters['request'];
 
         $redirectUri = $request->query('redirect_uri');
 
+        // No `account` prop: it would replace the shared one (the plan, `User::accountSummary()`), and without its
+        // `hasAccess` the client would sync a planless account, get a 402 and leave for the paywall. The card reads the
+        // signed-in user from the shared `auth.user`.
         return Inertia::render('oauth/authorize', [
             'client' => [
                 'id' => (string) $client->getKey(),
@@ -36,10 +36,6 @@ final class AuthorizationPage
             ],
             // Where the browser goes after Approve or Deny, so the user can tell a look-alike app.
             'redirectHost' => is_string($redirectUri) ? self::redirectHost($redirectUri) : null,
-            'account' => [
-                'name' => $user->name,
-                'email' => $user->email,
-            ],
             'state' => $request->query('state'),
             'authToken' => $parameters['authToken'],
             // The forms are plain HTML posts (Passport answers with a redirect to the client), so they carry the token.

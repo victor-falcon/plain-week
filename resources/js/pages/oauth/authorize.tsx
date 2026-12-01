@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { AuthFootnote, AuthSubmit } from '@/components/auth/auth-form';
@@ -13,7 +13,6 @@ type Props = {
     client: { id: string; name: string };
     /** Where Approve and Deny send the browser back to. */
     redirectHost: string | null;
-    account: { name: string; email: string };
     state: string | null;
     authToken: string;
     csrfToken: string;
@@ -44,7 +43,6 @@ function HiddenFields({
 export default function Authorize({
     client,
     redirectHost,
-    account,
     state,
     authToken,
     csrfToken,
@@ -53,6 +51,9 @@ export default function Authorize({
         null,
     );
     const fields = { client, state, authToken, csrfToken };
+    // The shared `auth.user`: the page has no `account` prop of its own, so the
+    // shared one (the plan, read by SyncProvider) stays intact.
+    const { auth } = usePage().props;
 
     return (
         <>
@@ -62,7 +63,7 @@ export default function Authorize({
                 title={t('auth.connectTitle', { client: client.name })}
                 description={t('auth.connectDescription', {
                     client: client.name,
-                    email: account.email,
+                    email: auth.user.email,
                 })}
                 toolbar={<AppLogoIcon className="size-9" aria-hidden />}
             >

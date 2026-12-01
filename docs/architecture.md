@@ -1393,7 +1393,12 @@ push; browsers pick changes up on their next pull. The offline-first rule is unt
   floating card over the planner (see [style.md](./style.md#oauth-consent-card)). Approve and Deny are plain form posts
   (with the CSRF token) because Passport answers them with a redirect to the client. An app the user already approved
   skips the card; when that happens on an Inertia visit (right after logging in), `LeaveForOAuthClient` turns the
-  redirect into an Inertia location visit. The page is sent with `X-Frame-Options: DENY`.
+  redirect into an Inertia location visit. The page is sent with `X-Frame-Options: DENY`. It reads the user from the
+  shared `auth.user` and has no `account` prop of its own, so the shared `account` (the plan) stays intact.
+- **No paywall.** In SaaS mode an account without a plan goes through the whole flow: `EnsureHasAccess` is not on the
+  `/oauth` routes, login, sign-up, the two-factor challenge and email verification return to the intended
+  `/oauth/authorize` URL, and the web sync's paywall redirect (`showPaywall`) never leaves an `/oauth/` page. The web
+  planner (`/`) still sends that account to `/plans`; a native app's free account syncs over the App API.
 - **Who may register.** Registration is open and any redirect domain is accepted (`config/mcp.php`): connectors live
   on claude.ai, other hosts and localhost callbacks. The consent card names the client and shows the redirect host
   prominently, so a look-alike client name gives itself away; the user approves every client.
