@@ -35,6 +35,9 @@ class AppServiceProvider extends ServiceProvider
     /** Fetches of ICS feeds from one IP per minute, whatever the feed. */
     public const int ICS_FEED_IP_RATE_LIMIT = 600;
 
+    /** Native sign-in attempts a minute per IP (`/api/v1/auth/*`). */
+    public const int NATIVE_SIGN_IN_RATE_LIMIT = 20;
+
     /**
      * Register any application services.
      */
@@ -103,6 +106,9 @@ class AppServiceProvider extends ServiceProvider
 
         // The rest of the app API (`/api/v1/me`).
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(self::API_RATE_LIMIT)->by($byUser($request)));
+
+        // `/api/v1/auth/*`: native sign-in, before there is a user. Per IP, since each attempt may create an account.
+        RateLimiter::for('native-sign-in', fn (Request $request) => Limit::perMinute(self::NATIVE_SIGN_IN_RATE_LIMIT)->by((string) $request->ip()));
 
         // `/calendar/{token}.ics`: apps fetch it every 15 minutes or so. Per feed, and per IP against guessing tokens,
         // generous since a calendar service (iCloud, Outlook.com) fetches many users' feeds from the same addresses.

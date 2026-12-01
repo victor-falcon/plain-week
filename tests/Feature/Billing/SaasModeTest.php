@@ -148,3 +148,18 @@ describe('SaaS mode on', function () {
             ->missing('auth.user.lifetime_payment_id'));
     });
 });
+
+test('deleting the account in Settings cancels the running subscription, and keeps the account if Stripe fails', function () {
+    $stripe = enableSaas();
+    $user = weeklySubscriber();
+
+    $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertRedirect(route('profile.edit'));
+    expect($user->fresh())->not->toBeNull();
+
+    $stripe->on('delete', '/v1/subscriptions/sub_test', stripeSubscription(['status' => 'canceled']));
+
+    $this->actingAs($user)->delete(route('profile.destroy'), ['password' => 'password'])->assertRedirect('/');
+    expect($user->fresh())->toBeNull()
+        ->and($stripe->lastRequest('delete', '/v1/subscriptions/sub_test'))->not->toBeNull();
+});

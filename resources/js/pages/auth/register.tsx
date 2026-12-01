@@ -28,6 +28,8 @@ import { tRich } from '@/lib/i18n/rich';
 
 type Props = {
     passwordRules: string;
+    /** Prefilled from the OAuth client's `login_hint` (a native app's "or with your email"). */
+    email?: string | null;
 };
 
 /** "How did you hear about Plain Week?": the values match `App\Enums\ReferralSource`. */
@@ -46,7 +48,7 @@ function referralSources() {
  * Sign-up. In SaaS mode it is step 1 of 2: the server then sends the new
  * account to the plan choice (`/plans`).
  */
-export default function Register({ passwordRules }: Props) {
+export default function Register({ passwordRules, email }: Props) {
     const { saas, oidc } = usePage().props;
     const saasEnabled = saas?.enabled ?? false;
 
@@ -114,6 +116,7 @@ export default function Register({ passwordRules }: Props) {
                                     id="email"
                                     type="email"
                                     name="email"
+                                    defaultValue={email ?? undefined}
                                     required
                                     autoComplete="email"
                                     placeholder={t('auth.emailPlaceholder')}

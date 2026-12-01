@@ -4,13 +4,13 @@ namespace App\Auth\Oidc;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Auth\Registration;
+use App\Auth\RevokeCredentials;
 use App\Models\User;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Laravel\Passport\Passport;
 use Laravel\Socialite\Contracts\User as IdentityUser;
 
 /**
@@ -26,7 +26,10 @@ use Laravel\Socialite\Contracts\User as IdentityUser;
  */
 final class ResolveOidcUser
 {
-    public function __construct(private readonly Request $request) {}
+    public function __construct(
+        private readonly Request $request,
+        private readonly RevokeCredentials $revokeCredentials,
+    ) {}
 
     public function __invoke(IdentityUser $identity): User
     {
@@ -69,7 +72,7 @@ final class ResolveOidcUser
 
             return DB::transaction(function () use ($existing, $issuer, $sub): User {
                 if ($existing->email_verified_at === null) {
-                    $this->revokeCredentials($existing);
+                    ($this->revokeCredentials)($existing);
                 }
 
                 // A link to a previous IdP (another issuer) is replaced: the instance moved to this one.
@@ -102,31 +105,6 @@ final class ResolveOidcUser
         event(new Registered($user));
 
         return $user;
-    }
-
-    /**
-     * Whoever registered the address without proving it may still hold a way in: drop them all. The owner of the
-     * address logs in through the IdP from now on, and can set a new password.
-     */
-    private function revokeCredentials(User $user): void
-    {
-        $user->forceFill([
-            'password' => null,
-            'remember_token' => Str::random(60),
-            'two_factor_secret' => null,
-            'two_factor_recovery_codes' => null,
-            'two_factor_confirmed_at' => null,
-        ]);
-
-        $user->passkeys()->delete();
-
-        // App and agent tokens (their refresh tokens go with them) and pending authorization codes.
-        Passport::token()->newQuery()->where('user_id', $user->getKey())->delete();
-        Passport::authCode()->newQuery()->where('user_id', $user->getKey())->delete();
-
-        if (config('session.driver') === 'database') {
-            DB::table(config()->string('session.table', 'sessions'))->where('user_id', $user->getKey())->delete();
-        }
     }
 
     /**

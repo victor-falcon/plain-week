@@ -1,12 +1,23 @@
 <?php
 
 use App\Http\Controllers\Api\MeController;
+use App\Http\Controllers\Api\NativeSignInController;
 use App\Http\Controllers\SyncController;
 use App\Http\Middleware\AddResourceMetadataHeader;
 use App\Http\Middleware\EnsureHasAccess;
 use App\Http\Middleware\RememberTimezone;
 use App\Http\Middleware\TouchAccessToken;
 use Illuminate\Support\Facades\Route;
+
+// Native sign-in (docs/architecture.md#native-sign-in): the app trades an Apple or Google ID token for the tokens
+// /oauth/token would give. No auth (this is how the app gets a token); throttled per IP.
+Route::prefix('v1/auth')
+    ->name('api.auth.')
+    ->middleware('throttle:native-sign-in')
+    ->group(function () {
+        Route::get('providers', [NativeSignInController::class, 'providers'])->name('providers');
+        Route::post('native', [NativeSignInController::class, 'store'])->name('native');
+    });
 
 // The app API for native apps and other token clients (docs/architecture.md#app-api), under /api. No session, cookies
 // or CSRF: a Passport Bearer token (the `api` guard), either an OAuth access token (authorization code + PKCE) or a
@@ -17,6 +28,9 @@ Route::prefix('v1')
     ->group(function () {
         // Works without a plan, so an app can show the paywall before syncing.
         Route::get('me', [MeController::class, 'show'])->middleware('throttle:api')->name('me');
+
+        // Deletes the account like Settings › Profile (App Store guideline 5.1.1(v)); OAuth app tokens only.
+        Route::delete('me', [MeController::class, 'destroy'])->middleware('throttle:api')->name('me.destroy');
 
         // Exactly the web sync contract (routes/web.php): same controller, validation, LWW, cursor, X-Sync-Format
         // and X-Timezone; in SaaS mode a planless account gets 402.

@@ -897,7 +897,7 @@ Laravel provides:
 | `DELETE /settings/agents/tokens/{token}`     | `agents.tokens.destroy`               | `auth`.⁴ Revokes one of the user's personal tokens (idempotent; never another's).    |
 | `DELETE /settings/agents/apps/{client}`      | `agents.apps.destroy`                 | `auth`.⁴ Disconnects an OAuth app: deletes the user's tokens and codes for it.       |
 | `POST /mcp` and the `/oauth`, `.well-known`  |                                       | See [MCP server](#mcp-server).                                                       |
-| `/api/v1/*`                                  | `api.*`                               | Bearer token (`auth:api`). See [App API](#app-api).                                  |
+| `/api/v1/*`                                  | `api.*`                               | Bearer token (`auth:api`), except `/api/v1/auth/*`. See [App API](#app-api).         |
 
 ¹ Plus `EnsureHasAccess`: in SaaS mode a signed-in account without a paid plan is redirected to the paywall (pages) or
 gets `402` (sync). Billing and legal routes are listed in [saas.md](./saas.md).
@@ -1012,6 +1012,15 @@ leading spaces in `text`) round-trip exactly.
 | `locale`                    | string(5), nullable  | `en` or `es`, from `Accept-Language` at sign-up; the language of emails (see [saas.md](./saas.md#sign-up-answers)) |
 | `language`                  | string(35), nullable | Interface language picked in Settings › Preferences; null follows the browser (see [Translations](#translations))  |
 | `welcomed_at`               | timestamp, nullable  | When the welcome email was claimed (SaaS mode, first access; see [saas.md](./saas.md#welcome-email))               |
+
+`social_accounts`: the Apple and Google identities an account signs in with from the apps
+([Native sign-in](#native-sign-in)), unique on `(provider, subject)` and on `(user_id, provider)`.
+
+| Column     | Type                  | Notes                            |
+| ---------- | --------------------- | -------------------------------- |
+| `user_id`  | foreign key → `users` | Cascades on user delete          |
+| `provider` | string(20)            | `App\Auth\Native\NativeProvider` |
+| `subject`  | string                | The provider's `sub`             |
 
 `task_labels`: the [label names](#data-model-tasklabel), unique on `(user_id, color)`.
 
@@ -1442,11 +1451,14 @@ REST routes for native apps (the Tauri apps, [#98](https://github.com/victor-fal
 token clients, in `routes/api.php` (the `api` group under `/api`: no session, cookies or CSRF). They take the same
 Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and stay on when `MCP_ENABLED=false`.
 
-| Route                    | Name            | What                                                                                                           |
-| ------------------------ | --------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/me`         | `api.me`        | `{ user, account: { hasAccess, plan } }`, also without a plan, so an app can show a paywall                    |
-| `POST /api/v1/sync/push` | `api.sync.push` | [`POST /sync/push`](#post-syncpush), the same `SyncController@push`                                            |
-| `GET /api/v1/sync/pull`  | `api.sync.pull` | [`GET /sync/pull`](#get-syncpullcursorint-default-0limitint-11000-default-500), the same `SyncController@pull` |
+| Route                        | Name                 | What                                                                                                              |
+| ---------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/me`             | `api.me`             | `{ user, account: { hasAccess, plan } }`, also without a plan, so an app can show a paywall                       |
+| `DELETE /api/v1/me`          | `api.me.destroy`     | Deletes the account like Settings › Profile ([Account deletion](#account-deletion)); `204`. OAuth app tokens only |
+| `POST /api/v1/sync/push`     | `api.sync.push`      | [`POST /sync/push`](#post-syncpush), the same `SyncController@push`                                               |
+| `GET /api/v1/sync/pull`      | `api.sync.pull`      | [`GET /sync/pull`](#get-syncpullcursorint-default-0limitint-11000-default-500), the same `SyncController@pull`    |
+| `GET /api/v1/auth/providers` | `api.auth.providers` | No token. `{ providers: { apple, google } }`: which [native sign-in](#native-sign-in) buttons to show             |
+| `POST /api/v1/auth/native`   | `api.auth.native`    | No token. [Native sign-in](#native-sign-in): an Apple or Google ID token for OAuth tokens                         |
 
 - **Getting a token.** Never with email and password. Either the user creates a personal token in Settings › Agents &
   apps and pastes it into the app, or the app runs OAuth 2.1 as a public client: it registers itself
@@ -1454,7 +1466,10 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
   `plainweek://…` one (`config/mcp.php` `custom_schemes`), sends the user to `/oauth/authorize` with PKCE (`S256`),
   and exchanges the code at `/oauth/token`; it refreshes the day-long access token with the refresh token. The
   endpoints are in `/.well-known/oauth-authorization-server`. The consent card shows a custom-scheme redirect as
-  `plainweek://<host>`. The only scope is `mcp:use` (full access); the API does not check scopes.
+  `plainweek://<host>`. The only scope is `mcp:use` (full access); the API does not check scopes. An app may add
+  `login_hint=<email>` to `/oauth/authorize`: a guest sent to the login or sign-up page finds the email filled in
+  (`App\Auth\LoginHint`, read from the intended URL; anything but a valid email is ignored). Or, with the client it
+  registered, the app trades an Apple or Google ID token for the same tokens ([Native sign-in](#native-sign-in)).
 - **Sync.** The exact web contract: validation, last-write-wins, cursor, `X-Sync-Format`, `X-Timezone`
   (`RememberTimezone`), the 500-record batches and the raw strings (no trimming, no empty-to-null). In SaaS mode an
   account without a plan gets `402` (`EnsureHasAccess`, which never redirects a request without a session).
@@ -1479,6 +1494,60 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'X
   -d '{"tasks":[]}' "$APP_URL/api/v1/sync/push"
 curl -H "Authorization: Bearer $TOKEN" -H 'X-Sync-Format: 2' "$APP_URL/api/v1/sync/pull?cursor=0"
 ```
+
+### Native sign-in
+
+Sign in with Apple and Google Sign-In for the native apps, through the platform SDKs (no browser): the app sends the
+ID token it got to `POST /api/v1/auth/native` (`NativeSignInController`, no token, `throttle:native-sign-in` 20 a
+minute per IP, CORS like the rest of `api/*`):
+
+```json
+{
+    "provider": "apple",
+    "id_token": "<JWT>",
+    "client_id": "<the app's OAuth client>",
+    "name": "Ada",
+    "nonce": "<raw>"
+}
+```
+
+- **Providers** (`App\Auth\Native\NativeProvider`, `config/native_sign_in.php`). A provider is on when it has
+  allowed client ids (`APPLE_CLIENT_IDS`, default `es.victorfalcon.plainweek`; `GOOGLE_CLIENT_IDS`, the iOS/Android
+  client ids, empty by default) and the instance is not `OIDC_ONLY`. Off, the endpoint answers `404`
+  `provider_disabled`. `GET /api/v1/auth/providers` returns `{ providers: { apple: bool, google: bool } }` so the app
+  shows only those buttons.
+- **Client.** `client_id` must be an active public client that may use the authorization code grant, the one the app
+  registered at `/oauth/register`; otherwise `401` `invalid_client`, before the ID token is looked at.
+- **Verification** (`VerifyIdToken`). The signature against the provider's JWKS (found through its discovery document,
+  `https://appleid.apple.com` or `https://accounts.google.com`, cached an hour, refreshed once for an unknown `kid`;
+  `App\Auth\Oidc\IdTokenDecoder`, shared with single sign-on), `exp`/`iat` (60 s leeway), `iss`, `aud` in the
+  allowed client ids (and `azp` when there are several audiences), a `sub`, and, when the app sends `nonce`, a
+  `nonce` claim equal to it or to its SHA-256 in hex (Apple's SDK takes the hash). Any failure is `401`
+  `invalid_token`.
+- **Account** (`ResolveNativeUser`, the [single sign-on](#routes-and-access) rules): the account linked to the provider's
+  `sub` (`social_accounts`); else the account with the same email when the provider verified it (it is linked; an
+  account whose own email was never verified loses its earlier credentials first, `App\Auth\RevokeCredentials`);
+  else a new password-less account while sign-up is open, named `name` from the body (Apple gives the app the name
+  only on the first sign-in), else the token's `name`, else the email's local part. Refusals are `403` with `error`
+  `missing_email`, `unverified_email`, `linked_elsewhere` (the account is linked to another identity at the same
+  provider) or `registration_closed`. An account with two-factor on gets `403` `two_factor_required`: the app signs
+  in through the browser instead, where Fortify's challenge is.
+- **Tokens.** Passport issues them through `NativeSignInGrant`, enabled only on a copy of the authorization server for
+  that request (`/oauth/token` does not offer it): `200` `{ token_type, expires_in, access_token, refresh_token }`,
+  exactly what `/oauth/token` returns, same lifetimes and scope `mcp:use`, so the app refreshes at `/oauth/token` and
+  the app shows in Settings › Agents & apps under the name it registered.
+
+Errors are `{ error, error_description }` (validation errors are Laravel's `422`).
+
+### Account deletion
+
+`App\Actions\Account\DeleteAccount` deletes an account for Settings › Profile (after the password or a recent
+confirmation) and for `DELETE /api/v1/me` (App Store guideline 5.1.1(v)). In SaaS mode it first cancels a running
+Stripe subscription at once (`cancelNow`; a subscription already cancelled is left alone); if Stripe fails nothing is
+deleted (Settings shows an error toast, the API answers `503` `temporarily_unavailable`). Then it removes the Google
+Calendar connection (best effort), deletes the user's tokens and authorization codes, and deletes the user, whose rows
+go with it through their foreign keys. The API route takes only tokens an OAuth app got: a personal access token (an
+agent's) gets `403` `forbidden`.
 
 ### Versioning
 

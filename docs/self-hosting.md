@@ -30,7 +30,8 @@ Variables** to keep search engines out; to send email, set `MAIL_MAILER=smtp` an
 template lists (see [Email](#email)). The optional Google Calendar sync and push notifications are off until you fill in
 their variables, which the template already lists empty: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (see
 [Google Calendar](#google-calendar)), and `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (see
-[Notifications](#notifications)). Redeploy after changing them.
+[Notifications](#notifications)). Sign in with Apple from the official app is on (`APPLE_CLIENT_IDS`), Google Sign-In
+off until you set `GOOGLE_CLIENT_IDS` (see [Native apps](#native-apps)). Redeploy after changing them.
 
 ## Deploy with Docker
 
@@ -80,6 +81,8 @@ echo "base64:$(openssl rand -base64 32)"
 | `SAAS_ENABLED`          | `false`                                 | Leave it `false`. `true` turns the instance into the paid hosted service (accounts need a Stripe plan to sync); see [saas.md](./saas.md) for it and its `STRIPE_*` and `SAAS_*` variables                                                                                   |
 | `GOOGLE_CLIENT_ID`      | (empty)                                 | OAuth client id for the optional Google Calendar sync; see [Google Calendar](#google-calendar). Empty hides the integration                                                                                                                                                 |
 | `GOOGLE_CLIENT_SECRET`  | (empty)                                 | OAuth client secret that goes with `GOOGLE_CLIENT_ID`                                                                                                                                                                                                                       |
+| `APPLE_CLIENT_IDS`      | `es.victorfalcon.plainweek`             | Sign in with Apple from the native apps: the app bundle ids (comma-separated) Apple's ID tokens may be issued to. Empty or `false` turns it off; see [Native apps](#native-apps)                                                                                            |
+| `GOOGLE_CLIENT_IDS`     | (empty)                                 | Google Sign-In from the native apps: the iOS/Android OAuth client ids (comma-separated). Empty turns it off; see [Native apps](#native-apps)                                                                                                                                |
 | `VAPID_PUBLIC_KEY`      | (empty)                                 | VAPID public key (base64url) for the optional push notifications; see [Notifications](#notifications). Empty turns them off                                                                                                                                                 |
 | `VAPID_PRIVATE_KEY`     | (empty)                                 | VAPID private key that goes with `VAPID_PUBLIC_KEY`. Keep it secret                                                                                                                                                                                                         |
 | `VAPID_SUBJECT`         | (empty)                                 | Contact for the push services, `mailto:you@example.com` or an `https://` URL                                                                                                                                                                                                |
@@ -274,6 +277,21 @@ The Plain Week apps (and any other token client) sync through the app API at `AP
 (OAuth 2.1 with PKCE; the app registers itself and redirects to a loopback address or a `plainweek://` URL) or pastes
 a personal token created in Settings › Agents & apps, where every connected app can be disconnected. There is no
 email-and-password login for apps. Details in [architecture.md](./architecture.md#app-api).
+
+The apps can also offer **Sign in with Apple** and **Google Sign-In**: the app sends the ID token the system gave it to
+`POST /api/v1/auth/native` and gets the same tokens as after the browser flow (details in
+[architecture.md](./architecture.md#native-sign-in)). The token must be issued to one of the client ids you allow:
+
+- `APPLE_CLIENT_IDS`: the apps' bundle ids. Unset, it is `es.victorfalcon.plainweek`, the official iOS app, so Sign in
+  with Apple works against your instance with nothing to set up. Empty (or `false`) turns it off.
+- `GOOGLE_CLIENT_IDS`: the OAuth client ids of type **iOS** and **Android** the apps were built with (Google Cloud
+  console › Clients). Off while empty.
+
+`GET /api/v1/auth/providers` tells the app which ones are on, so it shows only their buttons. With `OIDC_ONLY=true`
+both are off. Accounts are matched like with single sign-on: by the Apple or Google account first, then by the
+verified email (which links them), else a new account while sign-up is open. An account with two-factor on is sent
+to the browser sign-in instead, where the challenge is. The app can also delete the account
+(`DELETE /api/v1/me`), as the App Store requires.
 
 ## Closing sign-up
 

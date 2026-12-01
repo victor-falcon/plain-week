@@ -38,6 +38,8 @@ services:
             - MAIL_FROM_NAME=${MAIL_FROM_NAME:-Plain Week}
             - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
             - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+            - APPLE_CLIENT_IDS=${APPLE_CLIENT_IDS:-es.victorfalcon.plainweek}
+            - GOOGLE_CLIENT_IDS=${GOOGLE_CLIENT_IDS:-}
             - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
             - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
             - VAPID_SUBJECT=${VAPID_SUBJECT:-}

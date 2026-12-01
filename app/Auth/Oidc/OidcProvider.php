@@ -2,17 +2,12 @@
 
 namespace App\Auth\Oidc;
 
-use Firebase\JWT\JWK;
-use Firebase\JWT\JWT;
-use Firebase\JWT\Key;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Two\AbstractProvider;
 use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Two\User;
-use Throwable;
-use UnexpectedValueException;
 
 /**
  * A generic OpenID Connect provider for Socialite: the authorization code flow with PKCE (S256), `state` and a
@@ -22,9 +17,6 @@ use UnexpectedValueException;
  */
 class OidcProvider extends AbstractProvider
 {
-    /** Seconds of clock skew allowed when checking `exp`, `iat` and `nbf`. */
-    private const int LEEWAY = 60;
-
     /** @var list<string> */
     protected $scopes = ['openid', 'email', 'profile'];
 
@@ -160,7 +152,7 @@ class OidcProvider extends AbstractProvider
             throw new OidcException('The token response has no id_token.');
         }
 
-        $claims = $this->decode($idToken);
+        $claims = IdTokenDecoder::decode($idToken, $this->discovery);
 
         if (rtrim((string) ($claims['iss'] ?? ''), '/') !== $this->discovery->issuer()) {
             throw new OidcException('The ID token was issued by another issuer.');
@@ -192,51 +184,6 @@ class OidcProvider extends AbstractProvider
         }
 
         return $claims;
-    }
-
-    /**
-     * Verifies the signature (and `exp`, `iat`, `nbf`) and returns the claims. An unknown key id refreshes the
-     * cached key set once, for a key the IdP rotated in since.
-     *
-     * @return array<string, mixed>
-     */
-    private function decode(string $idToken): array
-    {
-        $previousLeeway = JWT::$leeway;
-        JWT::$leeway = self::LEEWAY;
-
-        try {
-            try {
-                $payload = JWT::decode($idToken, $this->keys(refresh: false));
-            } catch (UnexpectedValueException $e) {
-                if (! str_contains($e->getMessage(), '"kid"')) {
-                    throw $e;
-                }
-
-                $payload = JWT::decode($idToken, $this->keys(refresh: true));
-            }
-        } catch (OidcException $e) {
-            throw $e;
-        } catch (Throwable $e) {
-            throw new OidcException('The ID token is invalid: '.$e->getMessage(), previous: $e);
-        } finally {
-            JWT::$leeway = $previousLeeway;
-        }
-
-        return json_decode((string) json_encode($payload), true);
-    }
-
-    /**
-     * @return array<string, Key>
-     */
-    private function keys(bool $refresh): array
-    {
-        // The algorithm for keys that don't name theirs: the IdP's first asymmetric one. `none` and the HMAC ones
-        // (signed with the client secret) are never accepted.
-        $algorithm = collect($this->discovery->supported('id_token_signing_alg_values_supported'))
-            ->first(fn (string $alg) => $alg !== 'none' && ! str_starts_with($alg, 'HS')) ?? 'RS256';
-
-        return JWK::parseKeySet($this->discovery->jwks($refresh), $algorithm);
     }
 
     private function requiredEndpoint(string $name): string

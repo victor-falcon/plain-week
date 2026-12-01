@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Sign in with Apple and Google from the apps.** `POST /api/v1/auth/native` takes the ID token the app got from Sign
+  in with Apple or Google Sign-In, verifies it against the provider's keys, finds, links (by verified email) or creates
+  the account, and returns the same OAuth tokens as the browser flow. `GET /api/v1/auth/providers` tells the app which
+  buttons to show. Configure the allowed app ids with `APPLE_CLIENT_IDS` (the official iOS app by default) and
+  `GOOGLE_CLIENT_IDS` (off by default).
+- **Delete the account from the apps.** `DELETE /api/v1/me` deletes the account like Settings › Profile, for app tokens
+  (not personal access tokens).
+- **Email prefill.** `/oauth/authorize?...&login_hint=<email>` fills in the email on the login and sign-up pages.
+
+### Fixed
+
+- Deleting an account in SaaS mode now cancels its running Stripe subscription, instead of leaving it charging.
+
 ## [0.4.5] - 2026-11-30
 
 ### Added

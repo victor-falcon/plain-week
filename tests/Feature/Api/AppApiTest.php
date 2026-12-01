@@ -348,3 +348,63 @@ test('the consent card shows a native redirect with its scheme', function (strin
     ['plainweek://oauth/callback', 'plainweek://oauth'],
     ['http://127.0.0.1:53682/callback', '127.0.0.1'],
 ]);
+
+test('DELETE /me deletes the account with an app token and revokes every token', function () {
+    $user = User::factory()->create();
+    $token = appOAuthToken($user);
+    $agentToken = personalToken($user);
+
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth($token))->assertNoContent();
+
+    expect(User::query()->find($user->id))->toBeNull()
+        ->and(Passport::token()->newQuery()->where('user_id', $user->id)->count())->toBe(0);
+
+    $this->getJson(route('api.me'), apiAuth($token))->assertUnauthorized();
+    $this->getJson(route('api.me'), apiAuth($agentToken))->assertUnauthorized();
+});
+
+test('a personal access token cannot delete the account', function () {
+    $user = User::factory()->create();
+
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth(personalToken($user)))
+        ->assertForbidden()
+        ->assertJsonPath('error', 'forbidden');
+
+    expect($user->fresh())->not->toBeNull();
+});
+
+test('DELETE /me needs a token', function () {
+    $this->deleteJson(route('api.me.destroy'))->assertUnauthorized();
+});
+
+test('in SaaS mode deleting the account cancels the running Stripe subscription first', function () {
+    $stripe = enableSaas()->on('delete', '/v1/subscriptions/sub_test', stripeSubscription(['status' => 'canceled']));
+    $user = weeklySubscriber();
+
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth(appOAuthToken($user)))->assertNoContent();
+
+    expect($stripe->lastRequest('delete', '/v1/subscriptions/sub_test'))->not->toBeNull()
+        ->and($user->fresh())->toBeNull();
+});
+
+test('a subscription already cancelled is left alone', function () {
+    enableSaas();
+    $user = weeklySubscriber(endsAt: now()->addDays(3));
+
+    // No Stripe route for the cancellation: calling it would fail the request.
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth(appOAuthToken($user)))->assertNoContent();
+
+    expect($user->fresh())->toBeNull();
+});
+
+test('when Stripe cannot cancel the subscription the account is kept', function () {
+    enableSaas();
+    $user = weeklySubscriber();
+
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth(appOAuthToken($user)))
+        ->assertServiceUnavailable()
+        ->assertJsonPath('error', 'temporarily_unavailable');
+
+    expect($user->fresh())->not->toBeNull()
+        ->and(Passport::token()->newQuery()->where('user_id', $user->id)->count())->toBe(1);
+});

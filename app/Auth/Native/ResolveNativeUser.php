@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Auth\Native;
+
+use App\Actions\Fortify\CreateNewUser;
+use App\Auth\Registration;
+use App\Auth\RevokeCredentials;
+use App\Models\SocialAccount;
+use App\Models\User;
+use Illuminate\Auth\Events\Registered;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Finds the local account for an Apple or Google identity, linking or creating it when allowed. The same rules as
+ * single sign-on (`App\Auth\Oidc\ResolveOidcUser`):
+ *
+ * 1. The account already linked to this provider and `sub` (`social_accounts`).
+ * 2. Otherwise the account with the same email, only when the provider verified it. It is then linked, unless it is
+ *    already linked to another identity at this provider. An account whose own email was never verified loses every
+ *    credential set before ("pre-hijacking", `RevokeCredentials`).
+ * 3. Otherwise a new password-less account, only while sign-up is open. Apple sends the name only to the app and
+ *    only the first time, so the app passes it along as `$name`.
+ */
+final class ResolveNativeUser
+{
+    public function __construct(
+        private readonly Request $request,
+        private readonly RevokeCredentials $revokeCredentials,
+    ) {}
+
+    /**
+     * @throws NativeSignInRefused
+     */
+    public function __invoke(NativeIdentity $identity, ?string $name = null): User
+    {
+        try {
+            return $this->resolve($identity, $name);
+        } catch (UniqueConstraintViolationException) {
+            // Two first sign-ins at once: the other one created or linked the account.
+            return $this->resolve($identity, $name);
+        }
+    }
+
+    private function resolve(NativeIdentity $identity, ?string $name): User
+    {
+        $linked = SocialAccount::query()
+            ->where('provider', $identity->provider)
+            ->where('subject', $identity->subject)
+            ->first()
+            ?->user;
+
+        if ($linked !== null) {
+            return $linked;
+        }
+
+        $email = Str::lower(trim((string) $identity->email));
+
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new NativeSignInRefused(NativeSignInRefused::MISSING_EMAIL);
+        }
+
+        $existing = User::query()->whereRaw('lower(email) = ?', [$email])->first();
+
+        if ($existing !== null) {
+            return $this->link($existing, $identity);
+        }
+
+        if (! Registration::open()) {
+            throw new NativeSignInRefused(NativeSignInRefused::REGISTRATION_CLOSED);
+        }
+
+        return DB::transaction(function () use ($identity, $email, $name): User {
+            $user = new User;
+            $user->forceFill([
+                'name' => Str::limit(self::name($identity, $name, $email), 255, ''),
+                'email' => $email,
+                'password' => null,
+                'email_verified_at' => $identity->emailVerified ? now() : null,
+                'locale' => $this->request->getPreferredLanguage(CreateNewUser::LOCALES),
+            ])->save();
+
+            $user->socialAccounts()->create(['provider' => $identity->provider, 'subject' => $identity->subject]);
+
+            // Like a sign-up: an unverified address gets the verification email.
+            event(new Registered($user));
+
+            return $user;
+        });
+    }
+
+    private function link(User $existing, NativeIdentity $identity): User
+    {
+        if (! $identity->emailVerified) {
+            throw new NativeSignInRefused(NativeSignInRefused::UNVERIFIED_EMAIL);
+        }
+
+        if ($existing->socialAccounts()->where('provider', $identity->provider)->exists()) {
+            throw new NativeSignInRefused(NativeSignInRefused::LINKED_ELSEWHERE);
+        }
+
+        return DB::transaction(function () use ($existing, $identity): User {
+            if ($existing->email_verified_at === null) {
+                ($this->revokeCredentials)($existing);
+            }
+
+            $existing->forceFill(['email_verified_at' => $existing->email_verified_at ?? now()])->save();
+            $existing->socialAccounts()->create(['provider' => $identity->provider, 'subject' => $identity->subject]);
+
+            return $existing;
+        });
+    }
+
+    private static function name(NativeIdentity $identity, ?string $name, string $email): string
+    {
+        $name = trim((string) ($name ?? $identity->name ?? ''));
+
+        return $name !== '' ? $name : Str::before($email, '@');
+    }
+}

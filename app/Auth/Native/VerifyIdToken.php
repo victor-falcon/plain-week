@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Auth\Native;
+
+use App\Auth\Oidc\IdTokenDecoder;
+use App\Auth\Oidc\OidcException;
+use Illuminate\Http\Client\HttpClientException;
+
+/**
+ * Verifies an ID token the app got from Sign in with Apple or Google Sign-In: the signature against the provider's
+ * JWKS, `exp`/`iat`, `iss`, `aud` (and `azp` when there are several audiences) in the configured client ids, a
+ * subject, and the nonce when the app sent one.
+ */
+final class VerifyIdToken
+{
+    /**
+     * @throws NativeSignInRefused
+     */
+    public function __invoke(NativeProvider $provider, string $idToken, ?string $nonce = null): NativeIdentity
+    {
+        try {
+            $claims = IdTokenDecoder::decode($idToken, $provider->discovery());
+        } catch (OidcException|HttpClientException $e) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, $e->getMessage());
+        }
+
+        if (! in_array($claims['iss'] ?? null, $provider->issuers(), true)) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token was issued by another issuer.');
+        }
+
+        $allowed = $provider->clientIds();
+        $audience = array_values(array_filter((array) ($claims['aud'] ?? []), 'is_string'));
+
+        if (array_intersect($audience, $allowed) === []) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token is for another app.');
+        }
+
+        if (count($audience) > 1 && ! in_array($claims['azp'] ?? null, $allowed, true)) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token was issued to another party.');
+        }
+
+        // The JWT library checks `exp` only when it is there; an ID token must have it (OIDC Core 2).
+        if (! is_numeric($claims['exp'] ?? null) || ! is_numeric($claims['iat'] ?? null)) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token has no expiry or issue time.');
+        }
+
+        if (! is_string($claims['sub'] ?? null) || $claims['sub'] === '') {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token has no subject.');
+        }
+
+        if ($nonce !== null && ! self::nonceMatches($nonce, $claims['nonce'] ?? null)) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token nonce does not match.');
+        }
+
+        $name = $claims['name'] ?? null;
+
+        return new NativeIdentity(
+            provider: $provider,
+            subject: $claims['sub'],
+            email: is_string($claims['email'] ?? null) ? $claims['email'] : null,
+            emailVerified: self::isTrue($claims['email_verified'] ?? false),
+            name: is_string($name) && trim($name) !== '' ? trim($name) : null,
+        );
+    }
+
+    /**
+     * The claim is the nonce the app sent, or its SHA-256 in hex: Sign in with Apple takes the hash, Google
+     * Sign-In the raw value.
+     */
+    private static function nonceMatches(string $nonce, mixed $claim): bool
+    {
+        return is_string($claim)
+            && (hash_equals($claim, $nonce) || hash_equals($claim, hash('sha256', $nonce)));
+    }
+
+    /**
+     * Only a real `true` counts (Apple sends the string "true").
+     */
+    private static function isTrue(mixed $value): bool
+    {
+        return $value === true || (is_string($value) && strtolower($value) === 'true');
+    }
+}
