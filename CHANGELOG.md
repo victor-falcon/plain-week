@@ -56,7 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Signing up inside an app's authorization returns to the app (SaaS mode).** A new account, or one without a plan,
   that logs in or signs up on `/oauth/authorize` now gets the consent card and goes back to the app with a code instead
-  of the paywall. The consent card no longer replaced the shared account summary, which made the page sync, get a
+  of the paywall. The consent card used to replace the shared account summary, which made the page sync, get a
   `402` and leave for `/plans`.
 - Deleting an account in SaaS mode now cancels its running Stripe subscription, instead of leaving it charging.
 

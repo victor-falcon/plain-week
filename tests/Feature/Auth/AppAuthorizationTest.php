@@ -150,3 +150,25 @@ test('a user without a plan who verifies the email during an app authorization g
 test('a user without a plan who opens the planner is still sent to the paywall', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('billing.plans'));
 });
+
+test('a user without a plan who denies the app goes back to it with access_denied', function () {
+    $user = User::factory()->create();
+    openAppAuthorization();
+
+    $location = (string) $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+        ->assertRedirect()->headers->get('Location');
+
+    $authToken = null;
+    $this->get($location)->assertOk()->assertInertia(function (Assert $page) use (&$authToken) {
+        $authToken = $page->toArray()['props']['authToken'];
+    });
+    parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+    $denied = (string) $this->delete('/oauth/authorize', [
+        'state' => 'app-state',
+        'client_id' => $query['client_id'],
+        'auth_token' => $authToken,
+    ])->assertRedirect()->headers->get('Location');
+
+    expect($denied)->toStartWith(SHEET_CALLBACK.'?')->toContain('error=access_denied');
+});
