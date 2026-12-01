@@ -60,7 +60,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The planner no longer sends an account without a plan to `/plans`: it syncs as a free account, and the account
   menu offers "Choose a plan". A `402` from the sync endpoints only pauses sync (grey dot).
-
+- **Plans and sign-up read like the apps (SaaS mode).** The plan choice is "Your week, without limits" with the tasks
+  already saved: Monthly first and preselected ("Save 38 %"), then Weekly, the benefits, a button with the price and
+  period ("Subscribe for €7.99 a month"), how it renews, and a visible "Continue free" (5 tasks a week) back to the
+  planner. Lifetime only shows there when it was picked on the landing card. The sign-up card is "Save your week" with
+  "N tasks ready to save", and neither card counts steps any more. The landing card recommends Monthly, keeps Weekly
+  next to it and Lifetime as a quieter option, and says what a free account gets; its copy and FAQ no longer say sync
+  is paid only. A plan picked on the landing card opens the plan choice once the new account reaches the planner.
 - The terms of service describe the Monthly plan and cancelling any subscription.
 - **Smart input reads weekdays, today/tomorrow and 12-hour times, at the start or the end.** A new task's text now
   understands "today"/"hoy", "tomorrow"/"mañana", "the day after tomorrow"/"pasado mañana" and weekdays

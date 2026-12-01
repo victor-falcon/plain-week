@@ -20,6 +20,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useSavedTaskCount } from '@/hooks/use-saved-task-count';
 import { login } from '@/routes';
 import { privacy, terms } from '@/routes/legal';
 import { store } from '@/routes/register';
@@ -45,19 +46,25 @@ function referralSources() {
 }
 
 /**
- * Sign-up. In SaaS mode it is step 1 of 2: the server then sends the new
- * account to the plan choice (`/plans`).
+ * Sign-up. In SaaS mode it reads like the native apps' account step ("Save
+ * your week", with the tasks on this device ready to save); the server then
+ * sends the new account to the planner, free until it picks a plan.
  */
 export default function Register({ passwordRules, email }: Props) {
     const { saas, oidc } = usePage().props;
     const saasEnabled = saas?.enabled ?? false;
+    const savedTasks = useSavedTaskCount();
 
     return (
         <>
             <Head title={t('auth.register')} />
 
             <FloatingCard
-                title={t('auth.createYourAccount')}
+                title={
+                    saasEnabled
+                        ? t('auth.saveYourWeek')
+                        : t('auth.createYourAccount')
+                }
                 description={
                     saasEnabled
                         ? t('auth.registerDescriptionSaas')
@@ -66,12 +73,16 @@ export default function Register({ passwordRules, email }: Props) {
                 onBack={closeToPlanner}
                 onClose={closeToPlanner}
                 icon={<AppLogoIcon className="size-9 shrink-0" aria-hidden />}
-                toolbar={
-                    saasEnabled && (
-                        <span className="mx-auto">{t('auth.stepOfTwo')}</span>
-                    )
-                }
             >
+                {saasEnabled && savedTasks ? (
+                    <p
+                        className="-mt-2 text-sm font-semibold"
+                        data-test="tasks-ready-to-save"
+                    >
+                        {t('auth.tasksReadyToSave', { count: savedTasks })}
+                    </p>
+                ) : null}
+
                 {oidc?.enabled && (
                     <>
                         <OidcButton signUp />

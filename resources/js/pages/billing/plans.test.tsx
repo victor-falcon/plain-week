@@ -51,10 +51,15 @@ vi.mock('@inertiajs/react', async () => {
         Link: ({
             children,
             href,
+            ...props
         }: {
             children: React.ReactNode;
-            href: string;
-        }) => <a href={href}>{children}</a>,
+            href: string | { url: string };
+        }) => (
+            <a href={typeof href === 'string' ? href : href.url} {...props}>
+                {children}
+            </a>
+        ),
         usePage: () => ({ props: { auth: { user: { id: 7 } } } }),
         usePoll: () => ({ stop: vi.fn() }),
     };
@@ -66,92 +71,123 @@ vi.mock('@/hooks/use-logout', () => ({
     useLogout: () => logOut,
 }));
 
+let savedTasks: number | undefined = 3;
+
+vi.mock('@/hooks/use-saved-task-count', () => ({
+    useSavedTaskCount: () => savedTasks,
+}));
+
 vi.mock('@/hooks/use-checkout', () => ({
     useCheckout: () => ({ start, pending: null }),
 }));
 
-const launchOffers: Offers = {
+const offers: Offers = {
     weekly: { price: '€2.99' },
-    lifetime: { price: '€16', regularPrice: '€64', discountPercent: 75 },
+    monthly: { price: '€7.99' },
+    lifetime: { price: '€49.99', regularPrice: null, discountPercent: null },
+    featured: null,
+    soldOut: null,
 };
 
 const founderOffers: Offers = {
-    ...launchOffers,
-    featured: { code: 'FOUNDER20', plan: 'lifetime', price: '€0', free: true },
+    ...offers,
+    featured: { code: 'FOUNDER20', plan: 'monthly', price: '€0', free: true },
 };
+
+const checkoutButton = () =>
+    document.querySelector<HTMLElement>('[data-test="checkout-button"]')!;
+const renewalNote = () =>
+    document.querySelector('[data-test="renewal-note"]')?.textContent;
+const checked = (name: RegExp) =>
+    screen.getByRole('radio', { name }).getAttribute('aria-checked');
 
 afterEach(() => {
     cleanup();
     start.mockClear();
+    logOut.mockClear();
+    savedTasks = 3;
+    sessionStorage.clear();
 });
 
 describe('Plans', () => {
-    it('preselects lifetime with the launch discount', () => {
-        render(<Plans plans={launchOffers} processing={false} />);
+    it('reads like the apps: the saved tasks, Monthly first and preselected, then Weekly', () => {
+        render(<Plans plans={offers} processing={false} />);
 
         expect(
-            screen
-                .getByRole('radio', { name: /Lifetime/ })
-                .getAttribute('aria-checked'),
-        ).toBe('true');
-        expect(screen.queryByText('Launch −75%')).not.toBeNull();
-        expect(screen.queryByText('€64')).not.toBeNull();
+            screen.getByRole('dialog', { name: 'Your week, without limits' }),
+        ).not.toBeNull();
         expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€16');
-    });
-
-    it('keeps the lifetime badge from a launch code without the launch coupon', () => {
-        render(
-            <Plans
-                plans={{
-                    weekly: launchOffers.weekly,
-                    lifetime: {
-                        price: '€64',
-                        regularPrice: null,
-                        discountPercent: null,
-                    },
-                    featured: {
-                        code: 'EARLY75',
-                        plan: 'lifetime',
-                        price: '€16',
-                        free: false,
-                        percentOff: 75,
-                    },
-                }}
-                processing={false}
-            />,
+            screen.queryByText(
+                'Your 3 tasks are already saved. Choose how to continue.',
+            ),
+        ).not.toBeNull();
+        expect(screen.getAllByRole('radio').map((radio) => radio.id)).toEqual([
+            'plan-monthly',
+            'plan-weekly',
+        ]);
+        expect(checked(/Monthly/)).toBe('true');
+        expect(screen.queryByText('Save 38 %')).not.toBeNull();
+        expect(screen.queryByRole('radio', { name: /Lifetime/ })).toBeNull();
+        expect(
+            screen.getAllByRole('listitem').map((item) => item.textContent),
+        ).toEqual([
+            'Unlimited tasks',
+            'Sync between your devices',
+            'Google Calendar, AI agents and apps',
+        ]);
+        expect(checkoutButton().textContent).toBe(
+            'Subscribe for €7.99 a month',
         );
-
-        expect(screen.queryByText('Launch −75%')).not.toBeNull();
+        expect(renewalNote()).toBe(
+            'Renews every month until you cancel it in Settings › Billing.',
+        );
+        expect(screen.queryByText(/Step 2 of 2/)).toBeNull();
+        expect(screen.queryByText(/Not now/)).toBeNull();
+        expect(
+            screen.getByRole('link', { name: 'Terms of Service' }),
+        ).not.toBeNull();
     });
 
-    it('preselects the plan picked on the landing card, once', () => {
-        sessionStorage.setItem('plain-week.chosen-plan', 'weekly');
-
-        render(<Plans plans={launchOffers} processing={false} />);
-
+    it('says one task, or none, without a count', () => {
+        savedTasks = 1;
+        render(<Plans plans={offers} processing={false} />);
         expect(
-            screen
-                .getByRole('radio', { name: /Weekly/ })
-                .getAttribute('aria-checked'),
-        ).toBe('true');
-        expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
+            screen.queryByText(
+                'Your task is already saved. Choose how to continue.',
+            ),
+        ).not.toBeNull();
+        cleanup();
+
+        savedTasks = 0;
+        render(<Plans plans={offers} processing={false} />);
+        expect(screen.queryByText('Choose how to continue.')).not.toBeNull();
+    });
+
+    it('continues free to the planner', () => {
+        render(<Plans plans={offers} processing={false} />);
+
+        const continueFree = screen.getByRole('link', {
+            name: 'Continue free 5 tasks a week',
+        });
+
+        expect(continueFree.getAttribute('href')).toBe('/');
     });
 
     it('starts checkout for the chosen plan', async () => {
         const user = userEvent.setup();
 
-        render(<Plans plans={launchOffers} processing={false} />);
+        render(<Plans plans={offers} processing={false} />);
 
         await user.click(screen.getByRole('radio', { name: /Weekly/ }));
 
-        expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€2.99');
+        expect(renewalNote()).toBe(
+            'Renews every week until you cancel it in Settings › Billing.',
+        );
 
         await user.click(
-            screen.getByRole('button', { name: 'Continue to payment' }),
+            screen.getByRole('button', {
+                name: 'Subscribe for €2.99 a week',
+            }),
         );
 
         expect(start).toHaveBeenCalledWith('weekly', {
@@ -160,86 +196,71 @@ describe('Plans', () => {
         });
     });
 
-    it('offers Monthly only once its price exists', async () => {
+    it('preselects Weekly until Monthly has a price', () => {
+        render(
+            <Plans plans={{ ...offers, monthly: null }} processing={false} />,
+        );
+
+        expect(screen.queryByRole('radio', { name: /Monthly/ })).toBeNull();
+        expect(checked(/Weekly/)).toBe('true');
+        expect(checkoutButton().textContent).toBe('Subscribe for €2.99 a week');
+    });
+
+    it('preselects the plan picked on the landing card, once', () => {
+        sessionStorage.setItem('plain-week.chosen-plan', 'weekly');
+
+        render(<Plans plans={offers} processing={false} />);
+
+        expect(checked(/Weekly/)).toBe('true');
+        expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
+    });
+
+    it('offers Lifetime only when it was picked on the landing card', async () => {
         const user = userEvent.setup();
 
-        render(<Plans plans={launchOffers} processing={false} />);
-        expect(screen.queryByRole('radio', { name: /Monthly/ })).toBeNull();
-        cleanup();
+        sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
 
-        render(
-            <Plans
-                plans={{ ...launchOffers, monthly: { price: '€7.99' } }}
-                processing={false}
-            />,
-        );
+        render(<Plans plans={offers} processing={false} />);
 
-        await user.click(screen.getByRole('radio', { name: /Monthly/ }));
-
-        expect(screen.queryByText('per month')).not.toBeNull();
-        expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€7.99');
+        expect(checked(/Lifetime/)).toBe('true');
+        expect(renewalNote()).toBe('One payment. No renewals.');
 
         await user.click(
-            screen.getByRole('button', { name: 'Continue to payment' }),
+            screen.getByRole('button', { name: 'Buy for €49.99' }),
         );
 
-        expect(start).toHaveBeenCalledWith('monthly', {
-            code: undefined,
-            onError: expect.any(Function),
-        });
+        expect(start).toHaveBeenCalledWith(
+            'lifetime',
+            expect.objectContaining({ code: undefined }),
+        );
     });
 
-    it('falls back to lifetime when the plan picked on the landing card is no longer offered', () => {
+    it('falls back to Weekly when Monthly, picked on the landing card, has no price', () => {
         sessionStorage.setItem('plain-week.chosen-plan', 'monthly');
 
-        render(<Plans plans={launchOffers} processing={false} />);
-
-        expect(
-            screen
-                .getByRole('radio', { name: /Lifetime/ })
-                .getAttribute('aria-checked'),
-        ).toBe('true');
-    });
-
-    it('shows the full price without a badge when there is no launch offer', () => {
         render(
-            <Plans
-                plans={{
-                    weekly: { price: '€2.99' },
-                    lifetime: {
-                        price: '€64',
-                        regularPrice: null,
-                        discountPercent: null,
-                    },
-                }}
-                processing={false}
-            />,
+            <Plans plans={{ ...offers, monthly: null }} processing={false} />,
         );
 
-        expect(screen.queryByText(/Launch/)).toBeNull();
-        expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€64');
+        expect(checked(/Weekly/)).toBe('true');
     });
 
     it('applies a promotion code to the chosen plan and sends it to checkout', async () => {
         const user = userEvent.setup();
 
         answerCode = (url, code, options, setError) => {
-            if (url.endsWith('/lifetime') && code === 'pwfriends26') {
+            if (url.endsWith('/monthly') && code === 'pwfriends26') {
                 options.onSuccess?.({
                     code: 'PWFRIENDS26',
-                    price: '€0',
-                    free: true,
+                    price: '€3.99',
+                    free: false,
                 });
             } else {
                 setError("This code isn't valid for this plan.");
             }
         };
 
-        render(<Plans plans={launchOffers} processing={false} />);
+        render(<Plans plans={offers} processing={false} />);
 
         await user.click(screen.getByRole('button', { name: 'Have a code?' }));
         await user.type(
@@ -249,40 +270,37 @@ describe('Plans', () => {
         await user.click(screen.getByRole('button', { name: 'Apply' }));
 
         expect(
-            screen.queryByText('PWFRIENDS26 applied: €0 today.'),
+            screen.queryByText('PWFRIENDS26 applied: €3.99 today.'),
         ).not.toBeNull();
-        expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€0');
+        expect(checkoutButton().textContent).toBe(
+            'Subscribe for €3.99 a month',
+        );
 
-        // The code is for lifetime only: weekly checks it again and refuses it.
+        // The code is for Monthly only: Weekly checks it again and refuses it.
         await user.click(screen.getByRole('radio', { name: /Weekly/ }));
 
         expect(
             screen.queryByText("This code isn't valid for this plan."),
         ).not.toBeNull();
-        expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€2.99');
+        expect(checkoutButton().textContent).toBe('Subscribe for €2.99 a week');
 
-        await user.click(screen.getByRole('radio', { name: /Lifetime/ }));
-        // Nothing to pay: no "payment" in the button.
-        await user.click(screen.getByRole('button', { name: 'Continue' }));
+        await user.click(screen.getByRole('radio', { name: /Monthly/ }));
+        await user.click(checkoutButton());
 
         expect(start).toHaveBeenCalledWith(
-            'lifetime',
+            'monthly',
             expect.objectContaining({ code: 'pwfriends26' }),
         );
     });
 
-    it('prefills the featured code and applies it to its plan', async () => {
+    it('prefills the featured code on its plan, and drops it on the other one', async () => {
         const user = userEvent.setup();
-        const checked: string[] = [];
+        const checkedCodes: string[] = [];
 
         answerCode = (url, code, options, setError) => {
-            checked.push(`${url.split('/').pop()}:${code}`);
+            checkedCodes.push(`${url.split('/').pop()}:${code}`);
 
-            if (url.endsWith('/lifetime') && code === 'FOUNDER20') {
+            if (url.endsWith('/monthly') && code === 'FOUNDER20') {
                 options.onSuccess?.({
                     code: 'FOUNDER20',
                     price: '€0',
@@ -296,126 +314,29 @@ describe('Plans', () => {
         render(<Plans plans={founderOffers} processing={false} />);
 
         expect(
-            (
-                screen.getByRole('textbox', {
-                    name: 'Promotion code',
-                }) as HTMLInputElement
-            ).value,
-        ).toBe('FOUNDER20');
-        expect(
             await screen.findByText('FOUNDER20 applied: €0 today.'),
         ).not.toBeNull();
-        expect(
-            document.querySelector('[data-test="due-today"]')?.textContent,
-        ).toBe('€0');
-
-        await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-        expect(start).toHaveBeenCalledWith(
-            'lifetime',
-            expect.objectContaining({ code: 'FOUNDER20' }),
+        // Nothing to pay: no price in the button.
+        expect(checkoutButton().textContent).toBe('Continue');
+        expect(renewalNote()).toBe(
+            'Nothing to pay and no card needed. Stripe confirms the order.',
         );
-        expect(checked).toEqual(['lifetime:FOUNDER20']);
-    });
 
-    it('leaves the featured code out of another plan', async () => {
-        const user = userEvent.setup();
-        const checked: string[] = [];
-
-        sessionStorage.setItem('plain-week.chosen-plan', 'weekly');
-        answerCode = (url, code, options) => {
-            checked.push(`${url.split('/').pop()}:${code}`);
-            options.onSuccess?.({ code, price: '€0', free: true });
-        };
-
-        render(<Plans plans={founderOffers} processing={false} />);
-
-        // Weekly: nothing typed, nothing checked.
-        expect(checked).toEqual([]);
-        expect(
-            screen.queryByRole('textbox', { name: 'Promotion code' }),
-        ).toBeNull();
-
-        await user.click(screen.getByRole('radio', { name: /Lifetime/ }));
-
-        expect(checked).toEqual(['lifetime:FOUNDER20']);
-        expect(
-            await screen.findByText('FOUNDER20 applied: €0 today.'),
-        ).not.toBeNull();
-
-        // Back to weekly: the code goes away instead of blocking the checkout.
         await user.click(screen.getByRole('radio', { name: /Weekly/ }));
 
         expect(
             screen.queryByRole('textbox', { name: 'Promotion code' }),
         ).toBeNull();
         expect(screen.queryByText(/isn't valid/)).toBeNull();
-
-        await user.click(
-            screen.getByRole('button', { name: 'Continue to payment' }),
-        );
-
-        expect(start).toHaveBeenCalledWith('weekly', {
-            code: undefined,
-            onError: expect.any(Function),
-        });
+        expect(checkedCodes).toEqual(['monthly:FOUNDER20']);
     });
 
-    it('keeps a code the user typed over the featured one', async () => {
-        const user = userEvent.setup();
-        const checked: string[] = [];
-
-        answerCode = (url, code, options, setError) => {
-            checked.push(`${url.split('/').pop()}:${code}`);
-            setError("This code isn't valid for this plan.");
-        };
-
-        render(<Plans plans={founderOffers} processing={false} />);
-
-        const field = screen.getByRole('textbox', { name: 'Promotion code' });
-
-        await user.clear(field);
-        await user.type(field, 'MINE');
-        await user.click(screen.getByRole('button', { name: 'Apply' }));
-        await user.click(screen.getByRole('radio', { name: /Weekly/ }));
-
-        expect(checked).toEqual([
-            'lifetime:FOUNDER20',
-            'lifetime:MINE',
-            'weekly:MINE',
-        ]);
-    });
-
-    it('keeps the code field closed without a featured code', () => {
-        render(
-            <Plans
-                plans={{ ...launchOffers, featured: null }}
-                processing={false}
-            />,
-        );
-
-        expect(
-            screen.queryByRole('button', { name: 'Have a code?' }),
-        ).not.toBeNull();
-        expect(
-            screen.queryByRole('textbox', { name: 'Promotion code' }),
-        ).toBeNull();
-    });
-
-    it('offers logging out (with the export first) instead of free use while signed in', async () => {
+    it('keeps a way to log out', async () => {
         const user = userEvent.setup();
 
-        render(<Plans plans={launchOffers} processing={false} />);
+        render(<Plans plans={offers} processing={false} />);
 
-        expect(
-            screen.getByRole('link', { name: 'Export your tasks first' }),
-        ).not.toBeNull();
-
-        await user.click(
-            screen.getByRole('button', {
-                name: 'Log out and keep using Plain Week for free in this browser.',
-            }),
-        );
+        await user.click(screen.getByRole('button', { name: 'Log out' }));
 
         expect(logOut).toHaveBeenCalledOnce();
     });

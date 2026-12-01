@@ -10,7 +10,7 @@ export const announcement = {
     'announcement.prompt.today': "What's left for today?",
     'announcement.setup': 'Set it up in Settings › Agents & apps.',
     'announcement.setupNeedsPlan':
-        'It comes with the sync plan. Once you have it, set it up in Settings › Agents & apps.',
+        'It comes with a paid plan. Once you have it, set it up in Settings › Agents & apps.',
     'announcement.dismiss': 'Not now',
     'announcement.connect': 'Connect an agent',
     'announcement.seePlans': 'See plans',

@@ -8,6 +8,7 @@ import {
 } from '@/lib/recurrence/expand';
 import type { PlannerTask, SeriesItem } from '@/lib/recurrence/expand';
 import { db } from './database';
+import { demoIds } from './demo';
 import { parseDateKey, weekDateKeys } from './dates';
 import {
     compareDayOrder,
@@ -277,4 +278,17 @@ export function getSeries(item: PlannerTask): Promise<SeriesItem | null> {
  */
 export function queryPendingChangeCount(): Promise<number> {
     return db.outbox.count();
+}
+
+/**
+ * How many live tasks this device holds, leaving out the untouched demo
+ * tasks (`lib/db/demo.ts`): what "Your N tasks are already saved" counts.
+ */
+export async function countSavedTasks(): Promise<number> {
+    const [demo, live] = await Promise.all([
+        demoIds(),
+        db.tasks.filter(isLive).primaryKeys(),
+    ]);
+
+    return live.filter((id) => !demo.has(id)).length;
 }

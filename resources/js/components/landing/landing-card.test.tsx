@@ -109,36 +109,78 @@ describe('LandingCard pricing', () => {
         ).toBeNull();
     });
 
-    it('shows Monthly only once its price exists, with Lifetime on its own row', () => {
-        offers = launchOffers;
+    it('recommends Monthly first, then Weekly, with Lifetime quieter on its own row', () => {
+        offers = {
+            weekly: { price: '€2.99' },
+            monthly: { price: '€7.99' },
+            lifetime: {
+                price: '€49.99',
+                regularPrice: null,
+                discountPercent: null,
+            },
+            featured: null,
+            soldOut: null,
+        };
 
         render(<LandingCard />);
+
+        const cards = [
+            ...document.querySelectorAll<HTMLElement>(
+                '[data-test^="landing-plan-"]',
+            ),
+        ];
+
+        expect(cards.map((card) => card.dataset.test)).toEqual([
+            'landing-plan-monthly',
+            'landing-plan-weekly',
+            'landing-plan-lifetime',
+        ]);
+
+        const [monthly, weekly, lifetime] = cards;
+
+        expect(monthly.classList.contains('border-foreground')).toBe(true);
+        expect(within(monthly).queryByText('Save 38 %')).not.toBeNull();
+        expect(within(monthly).queryByText('€7.99')).not.toBeNull();
+        expect(within(monthly).queryByText('/ month')).not.toBeNull();
+        expect(weekly.classList.contains('border-foreground')).toBe(false);
+        expect(lifetime.classList.contains('sm:col-span-2')).toBe(true);
+        expect(lifetime.classList.contains('bg-muted/50')).toBe(true);
         expect(
-            document.querySelector('[data-test="landing-plan-monthly"]'),
+            within(lifetime).queryByText('Pay once, sync forever.'),
+        ).not.toBeNull();
+        // No launch offer, founder code or sold-out code set: no badges for them.
+        expect(within(lifetime).queryByText(/Launch|Founder/)).toBeNull();
+        expect(
+            document.querySelector('[data-test="sold-out-code"]'),
         ).toBeNull();
-        cleanup();
-
-        offers = { ...launchOffers, monthly: { price: '€7.99' } };
-
-        render(<LandingCard />);
-
-        const monthly = within(
-            document.querySelector<HTMLElement>(
-                '[data-test="landing-plan-monthly"]',
-            )!,
-        );
-        expect(monthly.queryByText('€7.99')).not.toBeNull();
-        expect(monthly.queryByText('/ month')).not.toBeNull();
         expect(
             screen
                 .getByRole('link', { name: 'Choose monthly' })
                 .getAttribute('href'),
         ).toBe('/register');
         expect(
-            document
-                .querySelector('[data-test="landing-plan-lifetime"]')
-                ?.classList.contains('sm:col-span-2'),
-        ).toBe(true);
+            document.querySelector('[data-test="landing-free-tier"]')
+                ?.textContent,
+        ).toBe(
+            'Free with an account: 5 new tasks a week. Demo without an account.',
+        );
+    });
+
+    it('recommends Weekly on its own row until Monthly has a price', () => {
+        offers = launchOffers;
+
+        render(<LandingCard />);
+
+        expect(
+            document.querySelector('[data-test="landing-plan-monthly"]'),
+        ).toBeNull();
+
+        const weekly = document.querySelector<HTMLElement>(
+            '[data-test="landing-plan-weekly"]',
+        )!;
+
+        expect(weekly.classList.contains('border-foreground')).toBe(true);
+        expect(weekly.classList.contains('sm:col-span-2')).toBe(true);
     });
 
     it('also without a featured code in prices cached before it existed', () => {
@@ -271,7 +313,7 @@ describe('LandingCard AI agents', () => {
             '“Plan next week from these notes.”',
             "“What's left for today?”",
         ]);
-        expect(agents.queryByText(/Comes with the sync plan/)).not.toBeNull();
+        expect(agents.queryByText(/Comes with a paid plan/)).not.toBeNull();
         expect(agents.queryAllByRole('link')).toHaveLength(0);
         expect(agents.queryAllByRole('img')).toHaveLength(0);
     });

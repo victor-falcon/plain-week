@@ -25,8 +25,11 @@ let props: {
     canRegister: boolean;
 };
 
+const visit = vi.fn();
+
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
+    router: { visit: (...args: unknown[]) => visit(...args) },
     Link: ({
         children,
         href,
@@ -137,7 +140,7 @@ describe('Planner landing card', () => {
 
         render(<Planner />);
         const question = screen.getByRole('button', {
-            name: 'Is there a free trial?',
+            name: 'Is there a free plan?',
         });
 
         question.focus();
@@ -145,7 +148,7 @@ describe('Planner landing card', () => {
 
         expect(question.getAttribute('aria-expanded')).toBe('true');
         expect(
-            screen.queryByText(/The browser version is free forever/),
+            screen.queryByText(/A free account syncs your planner/),
         ).not.toBeNull();
     });
 
@@ -424,9 +427,7 @@ describe('MCP announcement card', () => {
         props.account = { hasAccess: false, plan: null };
         renderPlanner();
 
-        expect(
-            screen.queryByText(/It comes with the sync plan/),
-        ).not.toBeNull();
+        expect(screen.queryByText(/It comes with a paid plan/)).not.toBeNull();
         expect(
             screen
                 .getByRole('link', { name: 'See plans' })
@@ -509,5 +510,33 @@ describe('MCP announcement card', () => {
         expect(
             window.localStorage.getItem('plain-week.mcp-announcement-seen'),
         ).toBe(null);
+    });
+});
+
+describe('A plan picked on the landing card', () => {
+    beforeEach(() => {
+        props.auth.user = { id: 7 };
+        visit.mockClear();
+        sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
+    });
+
+    it('opens the plan choice after signing up, free', () => {
+        props.account = { hasAccess: false, plan: null };
+        renderPlanner();
+
+        expect(visit).toHaveBeenCalledOnce();
+        expect(visit.mock.calls[0][0]).toMatchObject({ url: '/plans' });
+        // The plan choice reads it, then forgets it.
+        expect(sessionStorage.getItem('plain-week.chosen-plan')).toBe(
+            'lifetime',
+        );
+    });
+
+    it('is forgotten by an account that already has a plan', () => {
+        props.account = { hasAccess: true, plan: 'monthly' };
+        renderPlanner();
+
+        expect(visit).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
     });
 });

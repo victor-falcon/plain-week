@@ -7,32 +7,48 @@ export const billing = {
     'billing.confirmingPaymentDescription':
         'This page continues on its own once Stripe confirms it.',
     'billing.choosePlanTitle': 'Choose a plan',
-    'billing.chooseYourPlan': 'Choose your plan',
-    'billing.chooseYourPlanDescription':
-        'Sync on every device and a backup on our server.',
-    /** Sign-up is the second of two steps (after creating the account). */
-    'billing.stepTwoOfTwo': 'Step 2 of 2',
+    'billing.plansTitle': 'Your week, without limits',
+    /** Under the plans title, with the tasks on this device. */
+    'billing.plansDescription': {
+        one: 'Your task is already saved. Choose how to continue.',
+        other: 'Your {count} tasks are already saved. Choose how to continue.',
+    },
+    /** Under the plans title, with no tasks on this device. */
+    'billing.plansDescriptionEmpty': 'Choose how to continue.',
     'billing.plan': 'Plan',
     'billing.lifetime': 'Lifetime',
     'billing.lifetimeNote': 'Pay once, sync forever.',
     'billing.weekly': 'Weekly',
-    'billing.weeklyNote': 'Cancel anytime.',
+    'billing.weeklyNote': 'Try it with no commitment.',
     'billing.perWeek': 'per week',
     'billing.monthly': 'Monthly',
     'billing.monthlyNote': 'Cancel anytime.',
     'billing.perMonth': 'per month',
+    /** Badge on Monthly: what it saves against Weekly. */
+    'billing.monthlySaving': 'Save 38 %',
+    'billing.featureUnlimited': 'Unlimited tasks',
+    'billing.featureSync': 'Sync between your devices',
+    'billing.featureIntegrations': 'Google Calendar, AI agents and apps',
+    /** `{price}` is the monthly price. */
+    'billing.subscribeMonthly': 'Subscribe for {price} a month',
+    /** `{price}` is the weekly price. */
+    'billing.subscribeWeekly': 'Subscribe for {price} a week',
+    /** `{price}` is the lifetime price. */
+    'billing.buyLifetime': 'Buy for {price}',
+    'billing.renewsMonthly':
+        'Renews every month until you cancel it in Settings › Billing.',
+    'billing.renewsWeekly':
+        'Renews every week until you cancel it in Settings › Billing.',
+    'billing.oneTimePayment': 'One payment. No renewals.',
+    'billing.continueFree': 'Continue free',
+    /** Under "Continue free": what a free account gets. */
+    'billing.freeTierLimit': '5 tasks a week',
     /** Screen-reader text before a struck-through price. */
     'billing.regularPrice': 'Regular price:',
     /** Screen-reader text before a struck-through price. */
     'billing.withoutTheCode': 'Without the code:',
-    'billing.dueToday': 'Due today, VAT included',
-    'billing.continueToPayment': 'Continue to payment',
     'billing.nothingToPay':
         'Nothing to pay and no card needed. Stripe confirms the order.',
-    'billing.securePayment':
-        'Secure payment with Stripe. No trial, no hidden fees.',
-    'billing.notNow':
-        'Not now? <logout>Log out and keep using Plain Week for free in this browser.</logout> <export>Export your tasks first</export>.',
     'billing.codeCheckFailed':
         'Could not check the code. Check your connection.',
     'billing.haveCode': 'Have a code?',

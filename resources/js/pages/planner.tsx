@@ -1,4 +1,4 @@
-import { Head, usePage } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { LandingCard } from '@/components/landing/landing-card';
 import { McpAnnouncementDialog } from '@/components/mcp-announcement/mcp-announcement-card';
@@ -8,8 +8,9 @@ import {
     isReachableFromPhone,
 } from '@/lib/install-app';
 import { t } from '@/lib/i18n';
-import { landingStore } from '@/lib/landing';
+import { chosenPlan, forgetChosenPlan, landingStore } from '@/lib/landing';
 import { mcpAnnouncementStore } from '@/lib/mcp-announcement';
+import { plans } from '@/routes/billing';
 
 /**
  * The planner itself is the persistent `PlannerLayout` (see `app.tsx`), so
@@ -20,9 +21,12 @@ import { mcpAnnouncementStore } from '@/lib/mcp-announcement';
  * then the one-time MCP announcement (signed in, MCP on), then the "Install
  * the mobile app" card (a desktop's first visit). A card that loses its turn
  * waits for the next load, and none opens over a task from a `?task=` link.
+ * Before any of them: a plan the guest picked on the landing card opens the
+ * plan choice once they have an account without a paid plan (signing up
+ * lands on the planner, free).
  */
 export default function Planner() {
-    const { auth, saas, mcp } = usePage().props;
+    const { auth, saas, mcp, account } = usePage().props;
     const dismissed = useSyncExternalStore(
         landingStore.subscribe,
         landingStore.isDismissed,
@@ -31,6 +35,7 @@ export default function Planner() {
     const signedIn = Boolean(auth.user);
     const mcpEnabled = mcp?.enabled ?? false;
     const showLanding = (saas?.enabled ?? false) && !signedIn && !dismissed;
+    const hasAccess = account?.hasAccess ?? true;
 
     useEffect(() => {
         if (showLanding) {
@@ -45,6 +50,17 @@ export default function Planner() {
             'task',
         );
 
+        if (signedIn && chosenPlan() !== null) {
+            if (hasAccess) {
+                forgetChosenPlan();
+            } else {
+                // The plan choice preselects it, then forgets it.
+                router.visit(plans());
+
+                return;
+            }
+        }
+
         if (opensTask) {
             return;
         }
@@ -58,7 +74,7 @@ export default function Planner() {
         if (isDesktopBrowser() && isReachableFromPhone()) {
             installAppStore.openOnce();
         }
-    }, [showLanding, signedIn, mcpEnabled]);
+    }, [showLanding, signedIn, mcpEnabled, hasAccess]);
 
     return (
         <>

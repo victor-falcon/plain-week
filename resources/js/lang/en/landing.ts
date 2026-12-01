@@ -2,12 +2,12 @@
 export const landing = {
     'landing.title': 'A minimal weekly planner that feels like paper.',
     'landing.description':
-        'Your whole week on one screen. It opens instantly and works offline. Pay once to sync it on every device.',
+        'Your whole week on one screen. It opens instantly, works offline and syncs on every device.',
     'landing.openSource': 'Open source',
     'landing.startNow': 'Start now',
-    'landing.freeInBrowser': 'Free in your browser, no account needed.',
+    'landing.freeInBrowser': 'Try it in your browser, no account needed.',
     /** Follows `landing.freeInBrowser` on wide screens. */
-    'landing.syncIsPaid': 'Sync is a paid plan.',
+    'landing.freeAccountShort': 'Free account: 5 new tasks a week.',
     'landing.productShotsLabel': 'The planner on a desktop and on a phone',
     'landing.whyItWorks': 'Why it works',
     'landing.reasonWeekTitle': 'One week, one screen',
@@ -35,9 +35,11 @@ export const landing = {
     'landing.freeForFoundersSynced':
         'Free for our first founders, synced forever.',
     'landing.priceShownAtSignUp': 'Price shown at sign-up',
-    'landing.syncTitle': 'Sync on every device',
-    'landing.syncDescription':
-        'An account syncs your planner and keeps it safe on our server. No trials, no free tier: you only pay for sync.',
+    'landing.plansTitle': 'Your week, without limits',
+    'landing.plansDescription':
+        'Unlimited tasks, sync between your devices, Google Calendar, AI agents and apps.',
+    'landing.freeTier':
+        'Free with an account: 5 new tasks a week. Demo without an account.',
     /** After the weekly price: "$3 / week". */
     'landing.perWeekShort': '/ week',
     'landing.chooseWeekly': 'Choose weekly',
@@ -53,24 +55,24 @@ export const landing = {
     'landing.questions': 'Questions',
     'landing.questionAccount': 'Do I need an account?',
     'landing.answerAccount':
-        'No. Start now and use the planner in your browser for free. It stays on that device. An account is only for syncing.',
+        'No. Start now and try the planner in your browser; it stays on that device. A free account saves it and syncs it, with 5 new tasks a week.',
     'landing.questionPay': 'What exactly do I pay for?',
     'landing.answerPay':
-        'Sync: your planner on every device, backed up on our server. The planner itself is the same for everyone.',
+        'No limits: unlimited tasks, Google Calendar, the calendar feed and AI agents. Every account syncs, and the planner itself is the same for everyone.',
     'landing.questionCancel': 'Can I cancel a subscription?',
     'landing.answerCancel':
-        'Anytime, from Settings › Billing. You keep sync until the end of the week or month you paid for.',
+        'Anytime, from Settings › Billing. You keep your plan until the end of the week or month you paid for, then your account goes on for free.',
     'landing.questionData': 'Where is my data stored?',
     'landing.answerData':
         'On your device first. With an account, also on our server in the EU. Export it as JSON whenever you like.',
     'landing.questionAgents': 'Can I use it with Claude or ChatGPT?',
     'landing.answerAgents':
-        'Yes, with a sync plan. Connect Claude, ChatGPT or any MCP client from Settings › Agents & apps. It reads and changes your planner only after you approve it, and you can revoke it any time.',
+        'Yes, with a paid plan. Connect Claude, ChatGPT or any MCP client from Settings › Agents & apps. It reads and changes your planner only after you approve it, and you can revoke it any time.',
     'landing.agentsNote':
-        'Works with Claude, ChatGPT and other MCP clients. Comes with the sync plan.',
-    'landing.questionTrial': 'Is there a free trial?',
-    'landing.answerTrial':
-        'No trial and no free accounts. The browser version is free forever, and you can self-host the whole thing.',
+        'Works with Claude, ChatGPT and other MCP clients. Comes with a paid plan.',
+    'landing.questionFree': 'Is there a free plan?',
+    'landing.answerFree':
+        "Yes. A free account syncs your planner with 5 new tasks a week; the demo tasks and those you made before signing up don't count. No trials, and you can self-host the whole thing.",
     'landing.terms': 'Terms',
     'landing.privacy': 'Privacy',
     'landing.changelog': 'Changelog',

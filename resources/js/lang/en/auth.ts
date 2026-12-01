@@ -49,11 +49,16 @@ export const auth = {
     'auth.useRecoveryCode': 'Use a recovery code',
     'auth.register': 'Register',
     'auth.createYourAccount': 'Create your account',
+    /** The sign-up card's title in SaaS mode. */
+    'auth.saveYourWeek': 'Save your week',
     'auth.registerDescriptionSaas':
-        'Then choose how to pay. Your tasks on this device come with you.',
+        "Create your account so you don't lose it and have it on every device.",
+    /** On the sign-up card, with the tasks on this device. */
+    'auth.tasksReadyToSave': {
+        one: '{count} task ready to save',
+        other: '{count} tasks ready to save',
+    },
     'auth.registerDescription': 'Your tasks on this device come with you.',
-    /** Sign-up is the first of two steps (then the plan choice). */
-    'auth.stepOfTwo': 'Step 1 of 2',
     'auth.name': 'Name',
     'auth.namePlaceholder': 'Your name',
     'auth.choosePassword': 'Choose a password',

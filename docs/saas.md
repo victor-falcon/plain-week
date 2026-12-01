@@ -24,15 +24,16 @@ mode: `OIDC_ENABLED` defaults to `false` when `SAAS_ENABLED=true`, so plainweek.
       offered (paywall, landing card, checkout) only while an active price with that lookup key exists in Stripe, so an
       instance keeps working before it is created. Both answers are cached for an hour, so a price created or archived
       in Stripe shows up or goes away within the hour; until then, `/billing/checkout/monthly` and its promotion-code
-      check answer `404`. Offered, it is a third card on the paywall and the landing card, and Settings › Billing
+      check answer `404`. Offered, it is the recommended card on the paywall and the landing card, and Settings › Billing
       shows it like Weekly ("Renews every month", "Upgrade to lifetime"). To launch it, create a recurring monthly
       price on its own product with the lookup key `plainweek_monthly` (test and live mode) and add it to the customer
       portal's plan switching.
     - **Lifetime**: a one-time Checkout payment on `STRIPE_PRICE_LIFETIME` (`plainweek_lifetime`), with the coupon in
       `SAAS_LAUNCH_COUPON` applied when it is set and valid (`LAUNCH75`: 75% off).
-- Flow: landing card (guests, first visit) → register (Fortify, "Step 1 of 2") → paywall (`/plans`, "Step 2 of 2") →
-  Stripe Checkout → back to the planner. All are floating cards over the planner (see
-  [style.md](./style.md#landing-card)). A plan picked on the landing card is preselected on the paywall.
+- Flow: landing card (guests, first visit) → register ("Save your week") → paywall (`/plans`, "Your week, without
+  limits": Monthly or Weekly, or "Continue free" to the planner) → Stripe Checkout → back to the planner. All are
+  floating cards over the planner (see [style.md](./style.md#landing-card)). A plan picked on the landing card opens
+  the paywall on that plan after signing up (Lifetime only shows there when it was picked).
 
 ## Sign-up answers
 
