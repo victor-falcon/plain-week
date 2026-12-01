@@ -24,6 +24,15 @@ export function createFakeSyncServer() {
         failPushWith: null as number | null,
         /** Push batches containing a matching task are refused with 422. */
         isInvalid: (() => false) as (task: Task) => boolean,
+        /**
+         * A free account: at most this many new live tasks are stored; the
+         * rest are answered as `limited`, with the `free` summary. Null: a
+         * paid or self-hosted account.
+         */
+        freeLimit: null as number | null,
+        /** New tasks the free account has stored (`createdThisWeek`). */
+        freeCreated: 0,
+        freeResetsAt: '2099-01-05T00:00:00Z',
         /** Awaited before answering a push (to simulate a slow network). */
         beforePushResponse: null as (() => Promise<void>) | null,
         /** Stores a record as if another device had pushed it. */
@@ -55,6 +64,7 @@ export function createFakeSyncServer() {
                     labels?: TaskLabel[];
                 };
                 const applied: string[] = [];
+                const limited: string[] = [];
 
                 if (tasks.some((task) => server.isInvalid(task))) {
                     return Response.json(
@@ -65,6 +75,21 @@ export function createFakeSyncServer() {
 
                 tasks.forEach((task) => {
                     const stored = rows.get(task.id);
+                    const creates =
+                        server.freeLimit !== null &&
+                        !stored &&
+                        task.deleted_at === null &&
+                        task.series_id === null;
+
+                    if (creates && server.freeCreated >= server.freeLimit!) {
+                        limited.push(task.id);
+
+                        return;
+                    }
+
+                    if (creates) {
+                        server.freeCreated++;
+                    }
 
                     if (
                         !stored ||
@@ -95,6 +120,14 @@ export function createFakeSyncServer() {
                 return Response.json({
                     applied,
                     rejected: [],
+                    ...(server.freeLimit !== null && {
+                        limited,
+                        free: {
+                            weeklyLimit: server.freeLimit,
+                            createdThisWeek: server.freeCreated,
+                            resetsAt: server.freeResetsAt,
+                        },
+                    }),
                     cursor: version,
                 });
             }

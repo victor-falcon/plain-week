@@ -1,20 +1,30 @@
 import { usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
+import { createDrafts, setFreeAccount } from '@/lib/billing/free-limit';
 import { forgetEndedSession, syncEngine } from '@/lib/sync';
 
 /**
  * Runs the background sync engine while a user is authenticated. Guests keep
  * working locally; a guest page left with a signed-out user's data clears it
- * (`forgetEndedSession`). In SaaS mode it only syncs accounts with a paid
- * plan. Mount it once at the planner root.
+ * (`forgetEndedSession`). In SaaS mode an account without a plan syncs as a
+ * free account (a weekly limit on new tasks, see `lib/billing/free-limit.ts`);
+ * once it has a plan, the tasks held back over the limit are pushed and the
+ * limit sheet's drafts created. Mount it once at the planner root.
  */
 export function SyncProvider({ children }: { children: ReactNode }) {
     const { auth, account } = usePage().props;
     const userId = auth?.user?.id ?? null;
-    // SaaS mode: an account without a paid plan cannot sync (the server would
-    // answer 402), so the engine does not start.
-    const canSync = account?.hasAccess ?? true;
+    const createdAt = auth?.user?.created_at ?? null;
+    const free = account?.free ?? null;
+    // True with a plan, and always when SaaS mode is off.
+    const hasAccess = userId !== null && (account?.hasAccess ?? true);
+
+    useEffect(() => {
+        setFreeAccount(
+            userId !== null && createdAt !== null ? { free, createdAt } : null,
+        );
+    }, [userId, createdAt, free]);
 
     useEffect(() => {
         if (userId === null) {
@@ -25,14 +35,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             return;
         }
 
-        if (!canSync) {
-            return;
-        }
-
         syncEngine.start(userId);
 
         return () => syncEngine.stop();
-    }, [userId, canSync]);
+    }, [userId]);
+
+    useEffect(() => {
+        if (!hasAccess) {
+            return;
+        }
+
+        syncEngine.releaseLimited().catch((error: unknown) => {
+            console.warn('Could not release the limited tasks.', error);
+        });
+        createDrafts().catch((error: unknown) => {
+            console.warn('Could not create the kept drafts.', error);
+        });
+    }, [hasAccess]);
 
     return children;
 }

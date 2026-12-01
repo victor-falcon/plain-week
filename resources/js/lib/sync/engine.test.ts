@@ -128,6 +128,7 @@ describe('push', () => {
         expect(await db.outbox.get(task.id)).toEqual({
             task_id: task.id,
             revision: 2,
+            new_record: true,
         });
         expect((await db.tasks.get(task.id))?.text).toBe('after');
     });
@@ -163,6 +164,7 @@ describe('invalid records', () => {
         expect(await db.outbox.get(bad.id)).toEqual({
             task_id: bad.id,
             revision: 1,
+            new_record: true,
             failed_revision: 1,
         });
         expect(engine.getStatus()).toBe('error');

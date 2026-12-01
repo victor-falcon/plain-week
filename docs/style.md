@@ -447,18 +447,42 @@ Row hints use `ROW_HINT_KEY_CLASS` (20px caps, a little smaller than the dialog'
 The account button (`components/planner/account-button.tsx`) carries a 14px dot at its top-end corner with a 2.5px
 `border-background` ring, always visible for signed-in users. Its tooltip (and the button's label) says what it means:
 
-| State     | Token                      | Tooltip                                                                                        |
-| --------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
-| `idle`    | `bg-sync-synced` (green)   | All changes synced                                                                             |
-| `syncing` | `bg-sync-syncing` (indigo) | Syncing… (a pulsing ring, `motion-safe:animate-sync-pulse`, none with reduced motion)          |
-| `offline` | `bg-sync-offline` (amber)  | Offline. Changes sync when you are back.                                                       |
-| `error`   | `bg-sync-error` (red)      | Some changes could not be synced. Click to retry. (the menu starts with "Retry sync")          |
-| `paused`  | `bg-sync-paused` (grey)    | Sync paused. Renew your plan to sync again. (SaaS, no paid plan; the menu has "Choose a plan") |
+| State     | Token                      | Tooltip                                                                                   |
+| --------- | -------------------------- | ----------------------------------------------------------------------------------------- |
+| `idle`    | `bg-sync-synced` (green)   | All changes synced                                                                        |
+| `syncing` | `bg-sync-syncing` (indigo) | Syncing… (a pulsing ring, `motion-safe:animate-sync-pulse`, none with reduced motion)     |
+| `offline` | `bg-sync-offline` (amber)  | Offline. Changes sync when you are back.                                                  |
+| `error`   | `bg-sync-error` (red)      | Some changes could not be synced. Click to retry. (the menu starts with "Retry sync")     |
+| `paused`  | `bg-sync-paused` (grey)    | Sync paused. Renew your plan to sync again. (after a `402`; the menu has "Choose a plan") |
+
+A free account (SaaS mode, no plan) syncs, so its dot shows the engine's status like any account; its menu also starts
+with "Choose a plan" (to `/plans`).
 
 The `--sync-*` tokens are in `app.css` for light and dark. Guests get a `bg-foreground` pill instead, "Sync your week" with a grey dot, to `/register` (SaaS: then the plan
 choice), tooltip "Only on this device. Sync your week across devices.", joined to a chevron that opens a menu with Log in
 (and "About Plain Week" in SaaS mode). Phones have no room for the pill next to the title: a 40px round button with a
 cloud icon and the grey dot opens the same menu, "Sync your week" first.
+
+### Limit sheet
+
+`components/billing/limit-sheet.tsx`, mounted in the planner layout: a shadcn `Dialog` (`sm:max-w-md`, scrolls inside
+the viewport) a free account gets when a new task would go over its weekly limit, or when a push was refused over it
+([architecture.md](./architecture.md#free-accounts-libbilling)). Desktop take on the apps' `ob-*-limit` sheet. Never
+for guests (no limit: their tasks stay local) and never on a self-hosted instance.
+
+- `DialogTitle` "You've reached 5 tasks this week"; `DialogDescription` "We saved «…» as a draft; it is added when you
+  choose a plan. The free limit comes back on Monday, December 7." (the reset from the summary's `resetsAt`, in the
+  browser's time zone; only the second sentence when there is no draft).
+- Two stats in `bg-muted` tiles: tasks completed this week (local `done_at` since Monday) and weeks planning (since
+  the account was made).
+- The plans as a `RadioGroup` of bordered rows (`has-data-checked:border-foreground`): Monthly first and preselected,
+  with a `Badge` "Save 38 %" (computed from the Weekly and Monthly prices, left out when it cannot be told), then
+  Weekly and Lifetime. Each row: name and "price · note". Prices from `usePlanPrices`; without Monthly in Stripe,
+  Weekly is preselected.
+- `DialogFooter`, stacked: the primary `Button` (`lg`) says the price ("Subscribe for 7,99 € a month", "Buy for
+  49,99 €") and starts Checkout (`useCheckout`, a `Spinner` while it leaves); a ghost "Not now" closes it. The
+  dialog's close button and Esc do the same. Closing keeps the draft; it is created as a task once the account has a
+  plan.
 
 ## Task dialog
 

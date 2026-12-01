@@ -1,7 +1,7 @@
 import { parseOccurrenceId } from '@/lib/recurrence/expand';
 import { db as defaultDb } from './database';
 import type { PlainWeekDatabase } from './database';
-import type { Task } from './types';
+import type { MetaEntry, Task } from './types';
 
 /**
  * Demo tasks: the onboarding tasks seeded for a first-time guest. They live
@@ -20,12 +20,19 @@ import type { Task } from './types';
  */
 export type DemoMode = 'release' | 'keep' | 'seed';
 
+/** The ids stored in `meta.demo_ids`. */
+function idsOf(entry: MetaEntry | undefined): string[] {
+    return Array.isArray(entry?.value)
+        ? entry.value.filter((id): id is string => typeof id === 'string')
+        : [];
+}
+
 export async function demoIds(
     database: PlainWeekDatabase = defaultDb,
 ): Promise<Set<string>> {
     const entry = await database.meta.get('demo_ids');
 
-    return new Set(Array.isArray(entry?.value) ? entry.value : []);
+    return new Set(idsOf(entry));
 }
 
 async function saveDemoIds(
@@ -146,7 +153,7 @@ export function purgeDemoTasks(
     // A Dexie promise chain, not an async function, so the caller's
     // transaction stays active after awaiting it (see `clearAllTables`).
     return database.meta.get('demo_ids').then((entry) => {
-        const ids: string[] = Array.isArray(entry?.value) ? entry.value : [];
+        const ids = idsOf(entry);
 
         if (ids.length === 0) {
             return;

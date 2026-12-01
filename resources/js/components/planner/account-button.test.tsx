@@ -15,7 +15,14 @@ import { AccountButton } from './account-button';
 
 type Props = {
     auth: { user: { id: number; name: string; email: string } | null };
-    account: { hasAccess: boolean } | null;
+    account: {
+        hasAccess: boolean;
+        free?: {
+            weeklyLimit: number;
+            createdThisWeek: number;
+            resetsAt: string;
+        } | null;
+    } | null;
     saas: { enabled: boolean };
     canRegister: boolean;
     feedbackUrl: string;
@@ -23,6 +30,7 @@ type Props = {
 
 let props: Props;
 let status: SyncStatus = 'idle';
+let paymentRequired = false;
 const sync = vi.fn((_options: unknown) => Promise.resolve());
 
 vi.mock('@inertiajs/react', () => ({
@@ -47,6 +55,10 @@ vi.mock('@/hooks/use-visible-sync-status', () => ({
 
 vi.mock('@/lib/sync', () => ({
     syncEngine: { sync: (options: unknown) => sync(options) },
+    paymentRequiredStore: {
+        subscribe: () => () => {},
+        get: () => paymentRequired,
+    },
 }));
 
 vi.mock('@/components/user-menu-content', () => ({
@@ -76,6 +88,7 @@ beforeEach(() => {
         feedbackUrl: 'https://github.com/victor-falcon/plain-week/discussions',
     };
     status = 'idle';
+    paymentRequired = false;
 });
 
 afterEach(() => {
@@ -102,9 +115,10 @@ describe('AccountButton', () => {
         ).not.toBeNull();
     });
 
-    it('shows sync as paused when the plan ended (SaaS)', () => {
+    it('shows sync as paused when the server required a plan (402)', () => {
         props.saas.enabled = true;
         props.account = { hasAccess: false };
+        paymentRequired = true;
         renderButton();
 
         expect(dot()).toBe('paused');
@@ -112,6 +126,31 @@ describe('AccountButton', () => {
             screen.getByRole('button', {
                 name: 'Account menu. Sync paused. Renew your plan to sync again.',
             }),
+        ).not.toBeNull();
+    });
+
+    it('syncs a free account and offers the plans in its menu', async () => {
+        const browser = userEvent.setup();
+
+        props.saas.enabled = true;
+        props.account = {
+            hasAccess: false,
+            free: {
+                weeklyLimit: 5,
+                createdThisWeek: 1,
+                resetsAt: '2026-12-07T00:00:00Z',
+            },
+        };
+        renderButton();
+
+        expect(dot()).toBe('idle');
+
+        await browser.click(
+            screen.getByRole('button', { name: /Account menu/ }),
+        );
+
+        expect(
+            await screen.findByRole('menuitem', { name: 'Choose a plan' }),
         ).not.toBeNull();
     });
 

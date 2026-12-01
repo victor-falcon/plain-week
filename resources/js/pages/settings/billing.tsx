@@ -1,4 +1,5 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { LegalLinks } from '@/components/billing/legal-links';
 import { LifetimePrice } from '@/components/billing/lifetime-price';
 import type { LifetimeOffer } from '@/components/billing/offers';
@@ -14,9 +15,10 @@ import {
 } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
 import { useCheckout } from '@/hooks/use-checkout';
+import { estimateFreeTier } from '@/lib/billing/free-limit';
 import { intlLocale, t } from '@/lib/i18n';
 import { plans, portal } from '@/routes/billing';
-import type { Plan } from '@/types';
+import type { FreeTier, Plan } from '@/types';
 
 type Props = {
     plan: Plan | null;
@@ -37,6 +39,36 @@ function formatDate(iso: string | null): string {
         : new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'long' }).format(
               new Date(iso),
           );
+}
+
+/**
+ * A free account's week: the server's count plus the tasks made on this
+ * device it has not seen yet (the same estimate as the limit sheet).
+ */
+function FreePlan({ free }: { free: FreeTier }) {
+    const { auth } = usePage().props;
+    const createdAt = auth.user?.created_at ?? '';
+    const estimate = useLiveQuery(
+        () => estimateFreeTier(free, createdAt),
+        [free, createdAt],
+    );
+    const summary = estimate?.summary ?? free;
+    const used = estimate?.used ?? free.createdThisWeek;
+
+    return (
+        <>
+            <CardTitle>{t('settings.billing.freePlan')}</CardTitle>
+            <CardDescription data-test="free-usage">
+                {t('settings.billing.freeUsage', {
+                    used: Math.min(used, summary.weeklyLimit),
+                    limit: summary.weeklyLimit,
+                    date: new Intl.DateTimeFormat(intlLocale(), {
+                        weekday: 'long',
+                    }).format(new Date(summary.resetsAt)),
+                })}
+            </CardDescription>
+        </>
+    );
 }
 
 function CurrentPlan({
@@ -114,6 +146,7 @@ export default function Billing({
     lifetimeOffer,
 }: Props) {
     const { start, pending } = useCheckout();
+    const free = usePage().props.account?.free ?? null;
 
     return (
         <>
@@ -130,11 +163,17 @@ export default function Billing({
 
                 <Card data-test="current-plan">
                     <CardHeader>
-                        <CurrentPlan
-                            plan={plan}
-                            lifetimeSince={lifetimeSince}
-                            subscription={subscription}
-                        />
+                        {free !== null &&
+                        plan === null &&
+                        subscription === null ? (
+                            <FreePlan free={free} />
+                        ) : (
+                            <CurrentPlan
+                                plan={plan}
+                                lifetimeSince={lifetimeSince}
+                                subscription={subscription}
+                            />
+                        )}
                     </CardHeader>
                     <CardFooter className="gap-2">
                         {plan === null && subscription === null && (

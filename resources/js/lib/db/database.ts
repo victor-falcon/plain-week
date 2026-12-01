@@ -42,6 +42,13 @@ export class PlainWeekDatabase extends Dexie {
 
 export const db = new PlainWeekDatabase();
 
+/** The user id stored in `meta.user_id`, as a string. */
+export function ownerOf(entry: MetaEntry): string {
+    return typeof entry.value === 'string' || typeof entry.value === 'number'
+        ? String(entry.value)
+        : '';
+}
+
 /** Every table of the database; transactions that wipe must include them all. */
 export function allTables(database: PlainWeekDatabase) {
     return [database.tasks, database.outbox, database.meta, database.labels];

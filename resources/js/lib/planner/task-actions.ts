@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
 import { toDateKey } from '@/lib/db/dates';
-import { getSeries } from '@/lib/db/queries';
+import { allowsNewTask } from '@/lib/billing/free-limit';
+import { getSeries, queryTask } from '@/lib/db/queries';
 import {
     createUndoLog,
     deleteTask,
@@ -98,13 +99,34 @@ export function moveWithUndo(
     );
 }
 
+/**
+ * Duplicates a task, unless a free account is over its weekly limit: then the
+ * copy is kept as a draft and the limit sheet opens (resolves `undefined`).
+ */
 export function duplicateWithToast(id: string): Promise<Task | undefined> {
     return settle(
-        duplicateTask(id).then((copy) => {
-            toast.success(t('planner.taskDuplicated'));
+        queryTask(id)
+            .then((task) =>
+                task === null
+                    ? true
+                    : allowsNewTask({
+                          text: task.text,
+                          date: task.date,
+                          time: task.time,
+                          color: task.color,
+                      }),
+            )
+            .then(async (allowed) => {
+                if (!allowed) {
+                    return undefined;
+                }
 
-            return copy;
-        }),
+                const copy = await duplicateTask(id);
+
+                toast.success(t('planner.taskDuplicated'));
+
+                return copy;
+            }),
         t('planner.duplicateTaskFailed'),
     );
 }

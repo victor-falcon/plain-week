@@ -1,5 +1,5 @@
-import { db, wipeLocalDatabase } from '@/lib/db/database';
-import { plans } from '@/routes/billing';
+import { openForLimited } from '@/lib/billing/free-limit';
+import { db, ownerOf, wipeLocalDatabase } from '@/lib/db/database';
 import { SyncEngine, claimDatabaseFor } from './engine';
 import { withSyncLock } from './lock';
 import { fetchTransport, isSessionGone, requestLogout } from './transport';
@@ -12,14 +12,37 @@ export const syncEngine = new SyncEngine({
     transport: fetchTransport,
     onSessionExpired: leaveEndedSession,
     confirmDiscard: confirmEndedSessionDiscard,
-    onPaymentRequired: showPaywall,
+    onPaymentRequired: () => paymentRequiredStore.set(true),
+    onLimited: (ids) => {
+        openForLimited(ids).catch((error: unknown) => {
+            console.warn('Could not open the limit sheet.', error);
+        });
+    },
 });
 
+const paymentListeners = new Set<() => void>();
+let paymentRequired = false;
+
 /**
- * True while `logOut` runs: its sync may get a 402 too, and the paywall must
- * not take the page away from the logout.
+ * Whether the server answered `402` and the engine stopped (an older server
+ * that still requires a plan to sync): the account menu shows sync as paused,
+ * with "Choose a plan". The planner stays where it is; a free account never
+ * gets a 402 from the sync endpoints.
  */
-let loggingOut = false;
+export const paymentRequiredStore = {
+    subscribe: (listener: () => void) => {
+        paymentListeners.add(listener);
+
+        return () => {
+            paymentListeners.delete(listener);
+        };
+    },
+    get: () => paymentRequired,
+    set: (value: boolean) => {
+        paymentRequired = value;
+        paymentListeners.forEach((listener) => listener());
+    },
+};
 
 /** How long the settings' export and import wait for a fresh sync. */
 const PREPARE_SYNC_WAIT_MS = 3000;
@@ -42,20 +65,6 @@ function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
 }
 
 /**
- * SaaS mode: the account has no paid plan (never had one, or it ended), so
- * the server refuses to sync. Local data stays; the user picks a plan. Never
- * from an OAuth consent card: an app's free account may still connect.
- */
-function showPaywall(): void {
-    const paywall = plans.url();
-    const path = window.location.pathname;
-
-    if (!loggingOut && path !== paywall && !path.startsWith('/oauth/')) {
-        window.location.assign(paywall);
-    }
-}
-
-/**
  * Gets the local database ready for the signed-in user outside the planner
  * (Settings › Data): claims it like a sync run does (another user's leftover
  * data is wiped, guest work kept), so a later run never wipes what is written
@@ -71,7 +80,7 @@ export async function prepareLocalData(
 
     // Already claimed for this user (the usual case): no need to wait for
     // the lock, which another tab's run may hold.
-    if (owner === undefined || String(owner.value) !== String(userId)) {
+    if (owner === undefined || ownerOf(owner) !== String(userId)) {
         await withSyncLock(() => claimDatabaseFor(db, String(userId)));
     }
 
@@ -199,45 +208,36 @@ export async function logOut({
 }: LogOutOptions): Promise<string | null> {
     const wasStarted = syncEngine.isStarted;
 
-    loggingOut = true;
+    syncEngine.start(userId);
+    await settleWithin(syncEngine.sync({ force: true }), LOGOUT_SYNC_WAIT_MS);
+
+    const pending = await syncEngine.pendingCount();
+
+    if (pending > 0 && !confirmDiscard(pending)) {
+        if (!wasStarted) {
+            syncEngine.stop();
+        }
+
+        return null;
+    }
+
+    // Also aborts a push still in flight.
+    syncEngine.stop();
+
+    let redirectTo: string;
 
     try {
-        syncEngine.start(userId);
-        await settleWithin(
-            syncEngine.sync({ force: true }),
-            LOGOUT_SYNC_WAIT_MS,
-        );
-
-        const pending = await syncEngine.pendingCount();
-
-        if (pending > 0 && !confirmDiscard(pending)) {
-            if (!wasStarted) {
-                syncEngine.stop();
-            }
-
-            return null;
+        redirectTo = await requestLogout(logoutUrl);
+    } catch (error) {
+        if (wasStarted) {
+            syncEngine.start(userId);
         }
 
-        // Also aborts a push still in flight.
-        syncEngine.stop();
-
-        let redirectTo: string;
-
-        try {
-            redirectTo = await requestLogout(logoutUrl);
-        } catch (error) {
-            if (wasStarted) {
-                syncEngine.start(userId);
-            }
-
-            throw error;
-        }
-
-        await withSyncLock(() => wipeLocalDatabase(db));
-        sessionChannel?.postMessage('logged-out');
-
-        return redirectTo;
-    } finally {
-        loggingOut = false;
+        throw error;
     }
+
+    await withSyncLock(() => wipeLocalDatabase(db));
+    sessionChannel?.postMessage('logged-out');
+
+    return redirectTo;
 }

@@ -13,6 +13,7 @@ import { createFakeSyncServer } from '@/test/fake-sync-server';
 import {
     forgetEndedSession,
     logOut,
+    paymentRequiredStore,
     prepareLocalData,
     syncEngine,
 } from './index';
@@ -237,14 +238,16 @@ describe('payment required (SaaS mode)', () => {
         });
     });
 
-    it('keeps local data and sends the user to the paywall', async () => {
+    it('keeps local data and pauses sync without leaving the planner', async () => {
         await createTask({ text: 'unpaid', date: '2026-10-12' });
         server.failPushWith = 402;
+        paymentRequiredStore.set(false);
 
         syncEngine.start(1);
         await syncEngine.sync();
 
-        expect(assign).toHaveBeenCalledWith('/plans');
+        expect(assign).not.toHaveBeenCalled();
+        expect(paymentRequiredStore.get()).toBe(true);
         expect(syncEngine.isStarted).toBe(false);
         expect(await db.tasks.count()).toBe(1);
         expect(await db.outbox.count()).toBe(1);

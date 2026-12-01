@@ -49,8 +49,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   refused (`409`). App Store Server Notifications v2 at `POST /webhooks/app-store` keep renewals, expirations, refunds
   and revocations current. An active App Store subscription or lifetime gives access everywhere and lifts the free
   tier. See docs/saas.md, "App Store".
+- **Free accounts in the web planner (SaaS mode).** An account without a plan syncs on the web too. Before a new task
+  is made (the new-task row, Duplicate) the planner estimates the week's count locally, offline too: the 6th task is
+  kept as a draft and a limit sheet offers the plans (Monthly preselected, Weekly, Lifetime) with "Not now". The draft
+  becomes a task once the account has a plan. Tasks the server still refuses over the limit stay on the device, held
+  back from sync until the account has a plan or the week starts over. Guests and self-hosted instances never see a
+  limit. Settings › Billing shows "Free plan" with the week's count.
 
 ### Changed
+
+- The planner no longer sends an account without a plan to `/plans`: it syncs as a free account, and the account
+  menu offers "Choose a plan". A `402` from the sync endpoints only pauses sync (grey dot).
 
 - The terms of service describe the Monthly plan and cancelling any subscription.
 - **Smart input reads weekdays, today/tomorrow and 12-hour times, at the start or the end.** A new task's text now

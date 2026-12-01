@@ -165,6 +165,10 @@ async function write<T>(
             rows.map((row, i) => ({
                 task_id: row.id,
                 revision: (entries[i]?.revision ?? 0) + 1,
+                // Made here and not accepted by the server yet (free tier's estimate).
+                ...((entries[i]?.new_record ?? previous[i] === undefined) && {
+                    new_record: true,
+                }),
             })),
         );
         await trackDemoRows(rows, subjectId, options.demo ? 'seed' : mode);

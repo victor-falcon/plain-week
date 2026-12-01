@@ -1,9 +1,16 @@
-import type { Task, TaskLabel } from '@/lib/db/types';
+import type { FreeSummary, Task, TaskLabel } from '@/lib/db/types';
 import { pull, push } from '@/routes/sync';
 
 export type PushResponse = {
     applied: string[];
     rejected: string[];
+    /**
+     * A free account only (SaaS mode, no plan): ids of new tasks refused over
+     * the weekly limit, not stored.
+     */
+    limited?: string[];
+    /** A free account only: its weekly count after this push. */
+    free?: FreeSummary;
     cursor: number;
 };
 

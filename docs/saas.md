@@ -59,18 +59,18 @@ Weekly (and waits a minute before asking again); `hasAccess()` never asks Stripe
 
 It is used by:
 
-| Where                                        | Effect without access                                                               |
-| -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `/`, `sync/*` and `/api/v1/sync/*`           | No `EnsureHasAccess`: syncs as a [free account](#free-accounts), 5 new tasks a week |
-| Inertia shared props                         | `saas.enabled`, `account: { hasAccess, plan, free } \| null` (null for guests)      |
-| `SyncProvider` and the sync engine           | The engine does not start; a `402` stops it, keeps local data, shows `/plans`       |
-| `EnsureHasAccess` on Google Calendar connect | Redirect to `/plans` (the page and disconnecting stay reachable)                    |
-| `EnsureHasAccess` on enabling the ICS feed   | Redirect to `/plans` (disabling stays reachable); the feed URL itself answers `402` |
-| MCP server `tools/call` (`/mcp`)             | A tool error saying a plan is needed, with the `/plans` URL (`get_profile` works)   |
-| Web Push (settings, subscriptions, sending)  | Nothing: every account gets its notifications, free ones included                   |
+| Where                                        | Effect without access                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `/`, `sync/*` and `/api/v1/sync/*`           | No `EnsureHasAccess`: syncs as a [free account](#free-accounts), 5 new tasks a week      |
+| Inertia shared props                         | `saas.enabled`, `account: { hasAccess, plan, free } \| null` (null for guests)           |
+| `SyncProvider` and the sync engine           | Syncs; `limited` tasks are held back, the [limit sheet](#free-accounts-on-the-web) opens |
+| `EnsureHasAccess` on Google Calendar connect | Redirect to `/plans` (the page and disconnecting stay reachable)                         |
+| `EnsureHasAccess` on enabling the ICS feed   | Redirect to `/plans` (disabling stays reachable); the feed URL itself answers `402`      |
+| MCP server `tools/call` (`/mcp`)             | A tool error saying a plan is needed, with the `/plans` URL (`get_profile` works)        |
+| Web Push (settings, subscriptions, sending)  | Nothing: every account gets its notifications, free ones included                        |
 
 `account.free` is the [weekly count](#free-accounts) of a free account (`null` with a plan or on a self-hosted
-instance). The sync engine row describes the client as it is until it syncs free accounts too.
+instance).
 
 Settings (profile, security, data) stay reachable without a plan, so an account can always export its tasks or be
 deleted; the paywall links to the export. Deleting the account (Settings › Profile or `DELETE /api/v1/me` from an app)
@@ -143,6 +143,20 @@ It limits creating, not storing: a series is one task however many weeks it repe
 never counts. Tasks pushed after being made offline count in the week they reach the server.
 
 Google Calendar is not fed by a free account's pushes (a calendar connected while it had a plan stays as it was).
+
+### Free accounts on the web
+
+The web client syncs a free account like any other and estimates the limit locally, so a sixth task is stopped
+before it is made, offline too ([architecture.md](./architecture.md#free-accounts-libbilling)):
+
+- The planner's new-task row and Duplicate check the estimate first. At the limit the task is kept as a draft and the
+  limit sheet opens ([style.md](./style.md#limit-sheet)): the three plans (Monthly preselected), "Not now" and a close
+  button. The draft is created as a task once the account has a plan, after Checkout.
+- A push the server still refuses (another device, a clock off) keeps those tasks on the device, held back from
+  pushes until the account has a plan or the week is over, and opens the same sheet.
+- The planner never redirects to `/plans`. The account menu has "Choose a plan", and Settings › Billing shows "Free
+  plan" with "{used}/5 new tasks this week, resets Monday" and "Choose a plan".
+- Guests have no limit (their tasks stay on the device), and a self-hosted instance never shows any of it.
 
 ### Tasks made before signing up
 

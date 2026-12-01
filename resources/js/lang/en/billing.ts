@@ -50,4 +50,27 @@ export const billing = {
     'billing.privacyPolicy': 'Privacy Policy',
     'billing.lastUpdated': 'Last updated: {date}',
     'billing.checkoutFailed': 'Could not open the checkout. Please try again.',
+    /** The limit sheet: a free account tried to create one task more than its weekly limit. */
+    'billing.limitTitle': "You've reached {limit} tasks this week",
+    /** `{text}` is the task kept as a draft; `{date}` the day the limit starts over ("Monday, December 7"). */
+    'billing.limitDraft':
+        'We saved «{text}» as a draft; it is added when you choose a plan. The free limit comes back on {date}.',
+    'billing.limitResets': 'The free limit comes back on {date}.',
+    'billing.limitCompleted': {
+        one: 'task completed this week',
+        other: 'tasks completed this week',
+    },
+    'billing.limitWeeks': {
+        one: 'week planning',
+        other: 'weeks planning',
+    },
+    'billing.limitMonthlyNote': 'Cancel anytime.',
+    'billing.limitWeeklyNote': 'Try it with no commitment.',
+    'billing.limitLifetimeNote': 'One payment. No subscription.',
+    /** Badge on Monthly: what it saves over paying Weekly for a month. */
+    'billing.savePercent': 'Save {percent} %',
+    'billing.subscribeMonthly': 'Subscribe for {price} a month',
+    'billing.subscribeWeekly': 'Subscribe for {price} a week',
+    'billing.buyLifetime': 'Buy for {price}',
+    'billing.notNowButton': 'Not now',
 } as const;
