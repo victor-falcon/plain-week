@@ -13,31 +13,6 @@ use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
-function base64url(string $bytes): string
-{
-    return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
-}
-
-/**
- * @return array{private: string, jwk: array<string, string>}
- */
-function idpKey(string $kid = 'key-1'): array
-{
-    static $keys = [];
-
-    if (! isset($keys[$kid])) {
-        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
-        openssl_pkey_export($key, $private);
-        $rsa = openssl_pkey_get_details($key)['rsa'];
-        $keys[$kid] = [
-            'private' => $private,
-            'jwk' => ['kty' => 'RSA', 'kid' => $kid, 'use' => 'sig', 'alg' => 'RS256', 'n' => base64url($rsa['n']), 'e' => base64url($rsa['e'])],
-        ];
-    }
-
-    return $keys[$kid];
-}
-
 /**
  * Starts a login at /auth/oidc/redirect and returns the authorization request's query.
  *

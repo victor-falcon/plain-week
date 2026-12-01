@@ -53,7 +53,9 @@ It is used by:
 | `EnsureHasAccess` on `/api/v1/sync/*`        | `402 Payment Required` (never a redirect); `GET /api/v1/me` works and says `hasAccess: false` |
 
 Settings (profile, security, data) stay reachable without a plan, so an account can always export its tasks or be
-deleted; the paywall links to the export. A weekly subscription whose payment failed (`past_due`, `incomplete`) gives
+deleted; the paywall links to the export. Deleting the account (Settings › Profile or `DELETE /api/v1/me` from an app)
+cancels a running weekly subscription at once in Stripe first, and stops if Stripe can't be reached; see
+[architecture.md](./architecture.md#account-deletion). A weekly subscription whose payment failed (`past_due`, `incomplete`) gives
 no access but blocks a second weekly checkout: Settings › Billing shows it with the portal to fix the card.
 
 ## Routes

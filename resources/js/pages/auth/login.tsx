@@ -28,9 +28,16 @@ type Props = {
     canResetPassword: boolean;
     /** Why a login through the IdP was turned down (`App\Auth\Oidc\OidcLoginRefused`). */
     oidcError?: string | null;
+    /** Prefilled from the OAuth client's `login_hint` (a native app's "or with your email"). */
+    email?: string | null;
 };
 
-export default function Login({ status, canResetPassword, oidcError }: Props) {
+export default function Login({
+    status,
+    canResetPassword,
+    oidcError,
+    email,
+}: Props) {
     const { saas, canRegister, oidc } = usePage().props;
     const saasEnabled = saas?.enabled ?? false;
     const oidcEnabled = oidc?.enabled ?? false;
@@ -75,7 +82,10 @@ export default function Login({ status, canResetPassword, oidcError }: Props) {
                             }
                         />
 
-                        <LoginForm canResetPassword={canResetPassword} />
+                        <LoginForm
+                            canResetPassword={canResetPassword}
+                            email={email}
+                        />
                     </>
                 )}
 
@@ -101,7 +111,13 @@ export default function Login({ status, canResetPassword, oidcError }: Props) {
 }
 
 /** Email and password (hidden with `OIDC_ONLY`). */
-function LoginForm({ canResetPassword }: { canResetPassword: boolean }) {
+function LoginForm({
+    canResetPassword,
+    email,
+}: {
+    canResetPassword: boolean;
+    email?: string | null;
+}) {
     return (
         <Form
             {...store.form()}
@@ -119,8 +135,9 @@ function LoginForm({ canResetPassword }: { canResetPassword: boolean }) {
                             id="email"
                             type="email"
                             name="email"
+                            defaultValue={email ?? undefined}
                             required
-                            autoFocus
+                            autoFocus={!email}
                             autoComplete="email"
                             placeholder={t('auth.emailPlaceholder')}
                             aria-invalid={!!errors.email}
@@ -147,6 +164,7 @@ function LoginForm({ canResetPassword }: { canResetPassword: boolean }) {
                             id="password"
                             name="password"
                             required
+                            autoFocus={!!email}
                             autoComplete="current-password"
                             placeholder={t('auth.passwordPlaceholder')}
                             aria-invalid={!!errors.password}

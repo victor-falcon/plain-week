@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Auth\LoginHint;
 use App\Auth\Oidc\Oidc;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -54,6 +55,8 @@ class FortifyServiceProvider extends ServiceProvider
             'status' => $request->session()->get('status'),
             // Why a login through the IdP was turned down (OidcLoginRefused::*).
             'oidcError' => $request->session()->get('oidcError'),
+            // Prefilled from the OAuth client's `login_hint` (the native apps' "or with your email").
+            'email' => LoginHint::email($request),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [
@@ -70,8 +73,9 @@ class FortifyServiceProvider extends ServiceProvider
             'status' => $request->session()->get('status'),
         ]));
 
-        Fortify::registerView(fn () => Inertia::render('auth/register', [
+        Fortify::registerView(fn (Request $request) => Inertia::render('auth/register', [
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'email' => LoginHint::email($request),
         ]));
 
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/two-factor-challenge'));

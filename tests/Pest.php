@@ -357,3 +357,30 @@ function oidcCallback(Laravel\Socialite\Two\User $identity, bool $confirm = fals
         ->withSession(['oidc.intent' => $confirm ? 'confirm' : 'login'])
         ->get(route('oidc.callback', ['code' => 'code', 'state' => 'state']));
 }
+
+function base64url(string $bytes): string
+{
+    return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+}
+
+/**
+ * An RSA signing key for a fake identity provider, as its private PEM and its public JWK; one per `$kid` per run.
+ *
+ * @return array{private: string, jwk: array<string, string>}
+ */
+function idpKey(string $kid = 'key-1'): array
+{
+    static $keys = [];
+
+    if (! isset($keys[$kid])) {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $private);
+        $rsa = openssl_pkey_get_details($key)['rsa'];
+        $keys[$kid] = [
+            'private' => $private,
+            'jwk' => ['kty' => 'RSA', 'kid' => $kid, 'use' => 'sig', 'alg' => 'RS256', 'n' => base64url($rsa['n']), 'e' => base64url($rsa['e'])],
+        ];
+    }
+
+    return $keys[$kid];
+}

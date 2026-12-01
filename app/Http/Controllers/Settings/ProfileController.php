@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\Account\DeleteAccount;
 use App\Auth\PasswordConfirmation;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
-use App\Integrations\GoogleCalendar\DisconnectGoogleCalendar;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,23 +51,20 @@ class ProfileController extends Controller
     /**
      * Delete the user's profile.
      */
-    public function destroy(ProfileDeleteRequest $request, DisconnectGoogleCalendar $disconnectGoogleCalendar): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, DeleteAccount $deleteAccount): RedirectResponse
     {
-        $user = $request->user();
+        try {
+            $deleteAccount($request->user());
+        } catch (Throwable $e) {
+            report($e);
 
-        // The cascade would drop the row but leave the calendar and the grant in the Google account.
-        // Best effort: the account is deleted whatever Google answers.
-        if ($user->googleCalendarConnection !== null) {
-            try {
-                $disconnectGoogleCalendar($user->googleCalendarConnection);
-            } catch (Throwable $e) {
-                report($e);
-            }
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Your account could not be deleted right now. Please try again.')]);
+
+            return to_route('profile.edit');
         }
 
-        Auth::logout();
-
-        $user->delete();
+        // Not logout(): it would save a new remember token, inserting the deleted user again.
+        Auth::logoutCurrentDevice();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

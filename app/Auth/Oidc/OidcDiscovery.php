@@ -13,6 +13,9 @@ final class OidcDiscovery
 {
     private const int TTL = 3600;
 
+    /** Seconds between two forced refreshes of the key set. */
+    private const int REFRESH_COOLDOWN = 60;
+
     public function __construct(private readonly string $issuer) {}
 
     public function issuer(): string
@@ -41,7 +44,9 @@ final class OidcDiscovery
     }
 
     /**
-     * The JSON Web Key Set that signs ID tokens. `$refresh` skips the cache, after a key rotation.
+     * The JSON Web Key Set that signs ID tokens. `$refresh` skips the cache, after a key rotation, at most once a
+     * minute: a token with a made-up key id (anyone can send one to the native sign-in) must not keep the keys out
+     * of the cache or hammer the issuer.
      *
      * @return array<string, mixed>
      */
@@ -49,7 +54,7 @@ final class OidcDiscovery
     {
         $key = $this->cacheKey('jwks');
 
-        if ($refresh) {
+        if ($refresh && Cache::add($this->cacheKey('jwks-refreshed'), true, self::REFRESH_COOLDOWN)) {
             Cache::forget($key);
         }
 

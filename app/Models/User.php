@@ -139,6 +139,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The Apple and Google identities the account signs in with from the native apps.
+     *
+     * @return HasMany<SocialAccount, $this>
+     */
+    public function socialAccounts(): HasMany
+    {
+        return $this->hasMany(SocialAccount::class);
+    }
+
+    /**
      * @return HasOne<IcsFeed, $this>
      */
     public function icsFeed(): HasOne

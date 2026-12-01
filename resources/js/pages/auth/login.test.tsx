@@ -41,13 +41,19 @@ vi.mock('@/components/passkey-verify', () => ({
 
 function renderPage(
     oidc: Partial<Oidc>,
-    props: { oidcError?: string; canRegister?: boolean } = {},
+    props: { oidcError?: string; canRegister?: boolean; email?: string } = {},
 ) {
     pageProps = {
         oidc: { enabled: false, only: false, label: null, ...oidc },
         canRegister: props.canRegister ?? true,
     };
-    render(<Login canResetPassword oidcError={props.oidcError} />);
+    render(
+        <Login
+            canResetPassword
+            oidcError={props.oidcError}
+            email={props.email}
+        />,
+    );
 }
 
 describe('Login', () => {
@@ -105,5 +111,13 @@ describe('Login', () => {
         expect(screen.getByRole('alert').textContent).toContain(
             'Single sign-on did not work',
         );
+    });
+
+    it('fills in the email an app suggested and focuses the password', () => {
+        renderPage({}, { email: 'ada@example.com' });
+
+        const email = screen.getByLabelText('Email') as HTMLInputElement;
+        expect(email.value).toBe('ada@example.com');
+        expect(document.activeElement).toBe(screen.getByLabelText('Password'));
     });
 });
