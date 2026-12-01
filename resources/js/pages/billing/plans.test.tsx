@@ -6,6 +6,7 @@ import type { Offers } from '@/components/billing/offers';
 import Plans from './plans';
 
 const start = vi.fn();
+const replaceProp = vi.fn();
 
 type HttpOptions = {
     onSuccess?: (response: unknown) => void;
@@ -24,6 +25,7 @@ vi.mock('@inertiajs/react', async () => {
 
     return {
         Head: () => null,
+        router: { replaceProp: (...args: unknown[]) => replaceProp(...args) },
         // A minimal stand-in for Inertia's `useHttp` (it posts with XHR).
         useHttp: <T extends Record<string, string>>(initial: T) => {
             const [data, setData] = useState(initial);
@@ -112,6 +114,7 @@ afterEach(() => {
     start.mockClear();
     logOut.mockClear();
     send.mockClear();
+    replaceProp.mockClear();
     savedTasks = 3;
     sessionStorage.clear();
 });
@@ -219,6 +222,7 @@ describe('Plans', () => {
         expect(send).toHaveBeenCalledWith('/billing/lifetime-offer/seen', {
             method: 'POST',
         });
+        expect(replaceProp).toHaveBeenCalledWith('lifetimeOfferSeen', true);
 
         expect(
             screen

@@ -89,6 +89,20 @@ describe('Push prompt', () => {
         expect(pushPromptStore.pending()).toBeNull();
     });
 
+    it('asks again later when the browser question was dismissed unanswered', async () => {
+        const fake = installFakePush();
+        fake.promptAnswer = 'default';
+        const { user } = renderPrompt();
+
+        act(() => pushPromptStore.offer('Dentist'));
+        await user.click(
+            await screen.findByRole('button', { name: 'Remind me' }),
+        );
+
+        await waitFor(() => expect(prompt()).toBeNull());
+        expect(localStorage.getItem(PUSH_PROMPT_KEY)).toBeNull();
+    });
+
     it('remembers Not now on this device', async () => {
         const fake = installFakePush();
         const { user } = renderPrompt();

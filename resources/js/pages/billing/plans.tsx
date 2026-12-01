@@ -1,4 +1,4 @@
-import { Head, Link, usePoll } from '@inertiajs/react';
+import { Head, Link, router, usePoll } from '@inertiajs/react';
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -347,6 +347,8 @@ export default function Plans({ plans, processing, lifetimeOfferSeen }: Props) {
                             if (!lifetimeOfferSeen) {
                                 event.preventDefault();
                                 setOffering(true);
+                                // Also in this page's history entry: Back to it never offers twice.
+                                router.replaceProp('lifetimeOfferSeen', true);
                             }
                         }}
                     >

@@ -276,7 +276,8 @@ test('an unconfirmed or foreign checkout session waits on the paywall', function
 
     $this->get(route('billing.success', ['session_id' => 'cs_other']))
         ->assertRedirect(route('billing.plans', ['processing' => 1]))
-        ->assertInertiaFlashMissing('celebration');
+        ->assertInertiaFlashMissing('celebration')
+        ->assertSessionHas('billing.awaiting_payment', true);
 
     expect($user->refresh()->hasAccess())->toBeFalse();
     $this->get(route('billing.plans', ['processing' => 1]))
@@ -289,18 +290,24 @@ test('an unconfirmed or foreign checkout session waits on the paywall', function
 test('the paywall polling ends on the planner with the celebration once the payment is confirmed', function () {
     $this->actingAs(User::factory()->create(['lifetime_purchased_at' => now()]));
 
-    $this->get(route('billing.plans', ['processing' => 1]))
+    $this->withSession(['billing.awaiting_payment' => true])
+        ->get(route('billing.plans', ['processing' => 1]))
         ->assertRedirect(route('home'))
-        ->assertInertiaFlash('celebration', ['plan' => 'lifetime']);
+        ->assertInertiaFlash('celebration', ['plan' => 'lifetime'])
+        ->assertSessionMissing('billing.awaiting_payment');
 });
 
-test('an account with a plan that opens the paywall goes to the planner without a celebration', function () {
+test('an account with a plan that opens the paywall goes to the planner without a celebration', function (array $query) {
     $this->actingAs(User::factory()->create(['lifetime_purchased_at' => now()]));
 
-    $this->get(route('billing.plans'))
+    $this->get(route('billing.plans', $query))
         ->assertRedirect(route('home'))
         ->assertInertiaFlashMissing('celebration');
-});
+})->with([
+    'the paywall' => [[]],
+    // A bookmarked or revisited polling URL, not started by a checkout: no second celebration.
+    'the polling URL again' => [['processing' => 1]],
+]);
 
 test('Settings › Billing shows the weekly plan with its renewal date and the lifetime upgrade', function () {
     $this->actingAs(weeklySubscriber());

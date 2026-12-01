@@ -43,7 +43,8 @@ mode: `OIDC_ENABLED` defaults to `false` when `SAAS_ENABLED=true`, so plainweek.
 - **Celebration.** After a payment, the planner shows a celebration card once ("It's yours, {first name}!", the plan
   now active, the reminders tip while the instance has Web Push, "Go to my week"). The server flashes it
   (`Inertia::flash('celebration', ['plan' => …])`) from `/billing/success` when the session is fulfilled, and from
-  `/plans?processing=1` when its polling finds the payment confirmed; a reload never shows it again.
+  `/plans?processing=1` when its polling (started by that success redirect, a session flag) finds the payment
+  confirmed; a reload or a revisited polling URL never shows it again.
 
 ## Sign-up answers
 

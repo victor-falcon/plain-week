@@ -20,6 +20,9 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class BillingController extends Controller
 {
+    /** Session flag: back from Checkout, the paywall is waiting for Stripe to confirm the payment. */
+    private const AWAITING_PAYMENT_KEY = 'billing.awaiting_payment';
+
     /**
      * The paywall: an account without a paid plan chooses one here. A plain
      * JSON request (e.g. from a modal) gets the prices only.
@@ -33,8 +36,9 @@ class BillingController extends Controller
         $user = $this->user($request);
 
         if ($user->hasAccess()) {
-            // The polling of a payment Stripe had not confirmed yet ends here: the planner celebrates it.
-            if ($request->boolean('processing')) {
+            // The polling of a payment Stripe had not confirmed yet (started by `success()`) ends here: the planner
+            // celebrates it. Only once: a bookmarked or revisited `?processing=1` just opens the planner.
+            if ($request->boolean('processing') && $request->session()->pull(self::AWAITING_PAYMENT_KEY, false)) {
                 $this->celebrate($user);
             }
 
@@ -146,6 +150,8 @@ class BillingController extends Controller
 
             return to_route('home');
         }
+
+        $request->session()->put(self::AWAITING_PAYMENT_KEY, true);
 
         return to_route('billing.plans', ['processing' => 1]);
     }

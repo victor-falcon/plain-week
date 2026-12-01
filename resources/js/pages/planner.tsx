@@ -1,7 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CelebrationCard } from '@/components/billing/celebration-card';
-import type { Celebration } from '@/components/billing/celebration-card';
 import { LandingCard } from '@/components/landing/landing-card';
 import { McpAnnouncementDialog } from '@/components/mcp-announcement/mcp-announcement-card';
 import {
@@ -50,9 +49,9 @@ function useResumeChosenPlan(signedIn: boolean, hasAccess: boolean) {
 export default function Planner() {
     const { props, flash } = usePage();
     const { auth, saas, mcp, account } = props;
-    const celebration = flash?.celebration as Celebration | undefined;
+    const celebration = flash?.celebration;
     // The flash it was closed for: a later payment's flash shows again.
-    const [celebrated, setCelebrated] = useState<Celebration>();
+    const [celebrated, setCelebrated] = useState<typeof celebration>();
     const showCelebration =
         celebration !== undefined && celebration !== celebrated;
     const dismissed = useSyncExternalStore(

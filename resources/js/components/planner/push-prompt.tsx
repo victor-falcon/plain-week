@@ -69,7 +69,9 @@ function useAskable(task: string | null): string | null {
  * a task with a time, "Remind you before «task»?". "Remind me" turns Web Push
  * on for this device (the Settings › Notifications flow: the browser asks for
  * the permission), "Not now" (or Esc) leaves it off; either answer is kept on
- * this device and it is never asked again here. Waits while the task dialog
+ * this device and it is never asked again here (unless the browser's own
+ * permission question was dismissed unanswered: then a later timed task asks
+ * again). Waits while the task dialog
  * is open (`waiting`), so it shows once the dialog closes.
  */
 export function PushPrompt({ waiting }: { waiting: boolean }) {
@@ -106,7 +108,13 @@ export function PushPrompt({ waiting }: { waiting: boolean }) {
             })
             .finally(() => {
                 setBusy(false);
-                pushPromptStore.answer();
+
+                // The browser's own question was dismissed unanswered: ask again on a later timed task.
+                if (Notification.permission === 'default') {
+                    pushPromptStore.drop();
+                } else {
+                    pushPromptStore.answer();
+                }
             });
     };
 

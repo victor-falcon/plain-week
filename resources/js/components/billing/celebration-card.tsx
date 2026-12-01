@@ -3,13 +3,7 @@ import { Bell, PartyPopper } from 'lucide-react';
 import { AuthSubmit } from '@/components/auth/auth-form';
 import { FloatingCard } from '@/components/floating-card';
 import { t } from '@/lib/i18n';
-import type { Plan } from '@/types';
-
-/** What the server flashes after a payment (`BillingController::celebrate`). */
-export type Celebration = {
-    /** Null only if the plan could not be told yet. */
-    plan: Plan | null;
-};
+import type { Celebration, Plan } from '@/types';
 
 function planName(plan: Plan): string {
     switch (plan) {
