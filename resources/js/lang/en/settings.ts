@@ -335,13 +335,15 @@ export const settings = {
     'settings.billing.lifetimeSince':
         'Yours since {date}. Sync is included for good.',
     'settings.billing.lifetimeDescription': 'Sync is included for good.',
-    'settings.billing.paymentFailed': 'Weekly: payment failed',
+    'settings.billing.paymentFailed': 'Subscription: payment failed',
     'settings.billing.paymentFailedDescription':
         'Update your payment method to keep syncing. Your tasks stay on this device meanwhile.',
     'settings.billing.weekly': 'Weekly',
     'settings.billing.cancelled': 'Cancelled. Sync keeps working until {date}.',
     'settings.billing.renewsOn': 'Renews on {date}.',
     'settings.billing.renewsWeekly': 'Renews every week.',
+    'settings.billing.monthly': 'Monthly',
+    'settings.billing.renewsMonthly': 'Renews every month.',
     'settings.billing.noPlan': 'No plan',
     'settings.billing.noPlanDescription':
         'Choose a plan to sync your tasks across your devices.',
@@ -350,7 +352,7 @@ export const settings = {
     'settings.billing.manage': 'Manage subscription',
     'settings.billing.upgrade': 'Upgrade to lifetime',
     'settings.billing.upgradeDescription':
-        'Pay once and stop paying every week. Your weekly subscription ends with the period you already paid for.',
+        'Pay once and stop paying for a subscription. Yours ends with the period you already paid for.',
 
     // Data (export and import)
     'settings.data.title': 'Data settings',

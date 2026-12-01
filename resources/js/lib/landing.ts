@@ -42,7 +42,9 @@ export function rememberChosenPlan(plan: Plan) {
 export function chosenPlan(): Plan | null {
     const plan = readStorage('session', CHOSEN_PLAN_KEY);
 
-    return plan === 'weekly' || plan === 'lifetime' ? plan : null;
+    return plan === 'weekly' || plan === 'monthly' || plan === 'lifetime'
+        ? plan
+        : null;
 }
 
 export function forgetChosenPlan() {

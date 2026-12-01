@@ -17,6 +17,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Delete the account from the apps.** `DELETE /api/v1/me` deletes the account like Settings › Profile, with a native
   app's token only (AI agents can't).
 - **Email prefill.** `/oauth/authorize?...&login_hint=<email>` fills in the email on the login and sign-up pages.
+- **Monthly plan (SaaS mode).** A third plan next to Weekly and Lifetime: the same Stripe subscription on the price
+  with the lookup key `plainweek_monthly` (`STRIPE_PRICE_MONTHLY`). The paywall, the landing card and Settings › Billing
+  offer it only once that price exists in Stripe, so nothing changes until it is created. `account.plan` (web and
+  `GET /api/v1/me`) can now be `monthly`.
+- **Free accounts on the App API (SaaS mode).** The native apps can sync an account without a plan: `/api/v1/sync/*`
+  no longer answers `402`. A free account may create up to 50 new tasks per ISO week (Monday to Sunday in its time
+  zone; a new series counts as one task, exception rows and tombstones do not); new tasks over the limit are listed in
+  the push response's `limited` and not stored, while edits, completions and deletes always pass. `GET /api/v1/me`
+  gains `account.free: { weeklyLimit, createdThisWeek, resetsAt }`. The web sync stays paid-only.
+
+### Changed
+
+- The terms of service describe the Monthly plan and cancelling any subscription.
 
 ### Fixed
 

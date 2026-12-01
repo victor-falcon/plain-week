@@ -3,6 +3,7 @@
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use Stripe\Exception\ApiConnectionException;
 use Stripe\Exception\InvalidRequestException;
 use Tests\Support\FakeStripe;
 
@@ -136,7 +137,92 @@ test('a lifetime account cannot buy again', function (string $plan) {
 test('an unknown plan is a 404', function () {
     $this->actingAs(User::factory()->create());
 
-    $this->post('/billing/checkout/monthly')->assertNotFound();
+    $this->post('/billing/checkout/yearly')->assertNotFound();
+});
+
+test('Monthly is not sold until its price exists in Stripe', function () {
+    $this->actingAs(User::factory()->create());
+
+    $this->getJson(route('billing.plans'))->assertOk()->assertJsonPath('plans.monthly', null);
+    $this->getJson(route('billing.prices'))->assertOk()->assertJsonPath('plans.monthly', null);
+    $this->post(route('billing.checkout', 'monthly'))->assertNotFound();
+    $this->postJson(route('billing.promotion-code', 'monthly'), ['code' => 'ANY'])->assertNotFound();
+    expect($this->stripe->lastRequest('post', '/v1/checkout/sessions'))->toBeNull();
+
+    // The missing price is cached like a found one: Stripe is asked once, not on every visit.
+    $lookups = fn () => collect($this->stripe->requests)
+        ->filter(fn (array $request) => $request['path'] === '/v1/prices' && $request['params']['lookup_keys'] === ['plainweek_monthly'])
+        ->count();
+    expect($lookups())->toBe(1);
+});
+
+test('monthly checkout starts a subscription on the monthly price', function () {
+    $this->stripe = enableSaas(monthly: true);
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $this->getJson(route('billing.prices'))->assertOk()->assertJsonPath('plans.monthly', ['price' => '€7.99']);
+    $this->post(route('billing.checkout', 'monthly'))->assertRedirect('https://checkout.stripe.com/c/pay/cs_test');
+
+    $session = $this->stripe->lastRequest('post', '/v1/checkout/sessions');
+
+    expect($session)
+        ->toMatchArray(['mode' => 'subscription', 'metadata' => ['plan' => 'monthly'], 'automatic_tax' => ['enabled' => true]])
+        ->and($session['line_items'])->toBe([['price' => 'price_monthly', 'quantity' => 1]]);
+});
+
+test('a monthly subscriber has the monthly plan, can upgrade to lifetime but not subscribe again', function () {
+    $this->stripe = enableSaas(monthly: true);
+    $user = monthlySubscriber();
+    $this->actingAs($user);
+    $this->stripe->on('get', '/v1/subscription_items/si_test', [
+        'id' => 'si_test', 'object' => 'subscription_item', 'current_period_end' => now()->addMonth()->timestamp,
+    ]);
+
+    expect($user->plan()?->value)->toBe('monthly')
+        ->and($user->hasAccess())->toBeTrue()
+        ->and($user->accountSummary())->toBe(['hasAccess' => true, 'plan' => 'monthly']);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('plan', 'monthly')
+        ->where('subscription.cancelled', false)
+        ->where('lifetimeOffer.price', '€16'));
+
+    // Weekly and Monthly are the same subscription: switching between them is done in the portal.
+    $this->postJson(route('billing.checkout', 'monthly'))->assertStatus(409);
+    $this->postJson(route('billing.checkout', 'weekly'))->assertStatus(409);
+    $this->post(route('billing.checkout', 'lifetime'))->assertRedirect('https://checkout.stripe.com/c/pay/cs_test');
+});
+
+test('a weekly subscriber stays weekly once Monthly exists', function () {
+    enableSaas(monthly: true);
+
+    expect(weeklySubscriber()->plan()?->value)->toBe('weekly');
+});
+
+test('a subscriber on a monthly price that is no longer the current one is still monthly', function () {
+    // The monthly price was replaced: the lookup key moved to a new price and the old one was archived.
+    $this->stripe->on('get', '/v1/prices/price_monthly_2025', ['id' => 'price_monthly_2025', 'object' => 'price', 'recurring' => ['interval' => 'month']]);
+    $user = monthlySubscriber();
+    $user->subscription('default')->forceFill(['stripe_price' => 'price_monthly_2025'])->save();
+
+    expect($user->plan()?->value)->toBe('monthly');
+
+    // The interval of a price never changes: it is asked once.
+    $user->plan();
+    expect(collect($this->stripe->requests)->where('path', '/v1/prices/price_monthly_2025'))->toHaveCount(1);
+});
+
+test('while Stripe cannot be reached a subscriber keeps access, shown as weekly', function () {
+    $this->stripe->on('get', '/v1/prices/price_monthly', fn () => throw new ApiConnectionException('Could not connect to Stripe'));
+    $user = monthlySubscriber();
+
+    expect($user->hasAccess())->toBeTrue()
+        ->and($user->plan()?->value)->toBe('weekly')
+        ->and($user->plan()?->value)->toBe('weekly');
+
+    // After a failure it waits a minute before asking again.
+    expect($this->stripe->requests)->toHaveCount(1);
 });
 
 test('a guest who picks a plan logs in first and comes back to it', function () {

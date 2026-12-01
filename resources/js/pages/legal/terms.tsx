@@ -3,7 +3,7 @@ import type { LegalPageProps } from '@/components/billing/legal-page';
 
 export default function Terms({ seller, appUrl }: LegalPageProps) {
     return (
-        <LegalPage title="Terms of Service" updatedAt="October 16, 2026">
+        <LegalPage title="Terms of Service" updatedAt="December 1, 2026">
             <section className="space-y-3">
                 <h2>1. Who we are</h2>
                 <p>
@@ -42,6 +42,10 @@ export default function Terms({ seller, appUrl }: LegalPageProps) {
                         week until you cancel it.
                     </li>
                     <li>
+                        <strong>Monthly</strong>, where offered: a subscription
+                        charged every month until you cancel it.
+                    </li>
+                    <li>
                         <strong>Lifetime</strong>: a one-time payment that
                         includes syncing for as long as we operate the Service.
                     </li>
@@ -56,10 +60,10 @@ export default function Terms({ seller, appUrl }: LegalPageProps) {
             <section className="space-y-3">
                 <h2>5. Cancelling</h2>
                 <p>
-                    You can cancel the weekly subscription at any time in
-                    Settings › Billing. Syncing keeps working until the end of
-                    the week you already paid for, and you are not charged
-                    again. Partial weeks are not refunded.
+                    You can cancel a subscription at any time in Settings ›
+                    Billing. Syncing keeps working until the end of the week or
+                    month you already paid for, and you are not charged again.
+                    Partial periods are not refunded.
                 </p>
             </section>
 

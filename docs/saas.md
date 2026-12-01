@@ -13,10 +13,20 @@ mode: `OIDC_ENABLED` defaults to `false` when `SAAS_ENABLED=true`, so plainweek.
 
 ## Product rules
 
-- No free accounts and no trials: an account exists to sync, and syncing needs a paid plan. Guests still use the
-  planner locally in the browser, exactly as on a self-hosted instance.
-- Two plans, both VAT-inclusive Stripe prices referenced by lookup key:
+- No trials, and no free accounts on the web: syncing from the browser needs a paid plan. Guests still use the
+  planner locally in the browser, exactly as on a self-hosted instance. The native apps are the exception: on the App
+  API an account without a plan syncs as a [free account](#free-accounts-on-the-app-api), with a weekly limit on new
+  tasks.
+- Three plans, all VAT-inclusive Stripe prices referenced by lookup key:
     - **Weekly**: a Cashier subscription (type `default`) on `STRIPE_PRICE_WEEKLY` (`plainweek_weekly`).
+    - **Monthly**: the same `default` subscription on `STRIPE_PRICE_MONTHLY` (`plainweek_monthly`). Optional: it is
+      offered (paywall, landing card, checkout) only while an active price with that lookup key exists in Stripe, so an
+      instance keeps working before it is created. Both answers are cached for an hour, so a price created or archived
+      in Stripe shows up or goes away within the hour; until then, `/billing/checkout/monthly` and its promotion-code
+      check answer `404`. Offered, it is a third card on the paywall and the landing card, and Settings › Billing
+      shows it like Weekly ("Renews every month", "Upgrade to lifetime"). To launch it, create a recurring monthly
+      price on its own product with the lookup key `plainweek_monthly` (test and live mode) and add it to the customer
+      portal's plan switching.
     - **Lifetime**: a one-time Checkout payment on `STRIPE_PRICE_LIFETIME` (`plainweek_lifetime`), with the coupon in
       `SAAS_LAUNCH_COUPON` applied when it is set and valid (`LAUNCH75`: 75% off).
 - Flow: landing card (guests, first visit) → register (Fortify, "Step 1 of 2") → paywall (`/plans`, "Step 2 of 2") →
@@ -38,41 +48,108 @@ Registration (`App\Actions\Fortify\CreateNewUser`) stores two extra columns on `
 
 `User::hasAccess()` is the single check: always `true` with SaaS mode off; otherwise the account has lifetime access
 (`users.lifetime_purchased_at` set) or a `default` subscription that Cashier considers valid (active, or cancelled but
-still in its paid period). `User::plan()` returns `Plan::Lifetime`, `Plan::Weekly` or `null`; lifetime wins.
+still in its paid period). `User::plan()` returns `Plan::Lifetime`, `Plan::Monthly`, `Plan::Weekly` or `null`;
+lifetime wins. Weekly and Monthly are one subscription type, so `plan()` tells them apart by the subscription's price:
+`StripeCatalog::subscriptionPlan()` answers Monthly when that price bills every month, Weekly otherwise. It goes by the
+interval, not by the current `plainweek_monthly` price, so subscribers on a replaced or archived price keep their plan;
+a price's interval never changes, so it is asked once and cached for good. While Stripe cannot be reached it answers
+Weekly (and waits a minute before asking again); `hasAccess()` never asks Stripe, so access is never affected.
 
 It is used by:
 
-| Where                                        | Effect without access                                                                         |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `EnsureHasAccess` on `/` and `sync/*`        | Pages redirect to `/plans`; JSON requests (sync) get `402 Payment Required`                   |
-| Inertia shared props                         | `saas.enabled`, `account: { hasAccess, plan } \| null` (null for guests)                      |
-| `SyncProvider` and the sync engine           | The engine does not start; a `402` stops it, keeps local data, shows `/plans`                 |
-| `EnsureHasAccess` on Google Calendar connect | Redirect to `/plans` (the page and disconnecting stay reachable)                              |
-| `EnsureHasAccess` on enabling the ICS feed   | Redirect to `/plans` (disabling stays reachable); the feed URL itself answers `402`           |
-| MCP server `tools/call` (`/mcp`)             | A tool error saying a plan is needed, with the `/plans` URL (`get_profile` works)             |
-| `EnsureHasAccess` on `/api/v1/sync/*`        | `402 Payment Required` (never a redirect); `GET /api/v1/me` works and says `hasAccess: false` |
+| Where                                        | Effect without access                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `EnsureHasAccess` on `/` and `sync/*`        | Pages redirect to `/plans`; JSON requests (sync) get `402 Payment Required`              |
+| Inertia shared props                         | `saas.enabled`, `account: { hasAccess, plan } \| null` (null for guests)                 |
+| `SyncProvider` and the sync engine           | The engine does not start; a `402` stops it, keeps local data, shows `/plans`            |
+| `EnsureHasAccess` on Google Calendar connect | Redirect to `/plans` (the page and disconnecting stay reachable)                         |
+| `EnsureHasAccess` on enabling the ICS feed   | Redirect to `/plans` (disabling stays reachable); the feed URL itself answers `402`      |
+| MCP server `tools/call` (`/mcp`)             | A tool error saying a plan is needed, with the `/plans` URL (`get_profile` works)        |
+| `/api/v1/sync/*` (no `EnsureHasAccess`)      | Syncs as a [free account](#free-accounts-on-the-app-api): new tasks limited to 50 a week |
 
 Settings (profile, security, data) stay reachable without a plan, so an account can always export its tasks or be
 deleted; the paywall links to the export. Deleting the account (Settings › Profile or `DELETE /api/v1/me` from an app)
-cancels a running weekly subscription at once in Stripe first, and stops if Stripe can't be reached; see
-[architecture.md](./architecture.md#account-deletion). A weekly subscription whose payment failed (`past_due`, `incomplete`) gives
-no access but blocks a second weekly checkout: Settings › Billing shows it with the portal to fix the card.
+cancels a running subscription (weekly or monthly) at once in Stripe first, and stops if Stripe can't be reached; see
+[architecture.md](./architecture.md#account-deletion). A subscription whose payment failed (`past_due`, `incomplete`) gives
+no access but blocks a second subscription checkout (weekly or monthly): Settings › Billing shows it with the portal to
+fix the card. A subscriber never gets a second subscription either: switching between Weekly and Monthly is done in
+the Stripe customer portal, which must list both prices as products customers can switch to (Dashboard › Settings ›
+Billing › Customer portal › Subscriptions).
+
+## Free accounts on the App API
+
+The native apps (plain-week-apps) sync accounts without a plan, so a new user can plan for real before paying. The
+web keeps its paid-only flow: `/sync/*` still answers `402` to the same account. `App\Billing\FreeTier`:
+
+- **Who.** SaaS mode on and `hasAccess()` false. Never with SaaS mode off (self-hosted accounts have no limit), and an
+  account with a plan never sees any of this.
+- **Where.** `/api/v1/sync/push` and `/api/v1/sync/pull` (no `EnsureHasAccess` there). Pull is never limited.
+- **The limit.** At most 50 new tasks per ISO week (`saas.free_weekly_task_limit`): Monday 00:00 to the next Monday
+  00:00 in the user's time zone (`User::timezoneOrDefault()`, from the app's `X-Timezone` header).
+- **What counts.** A row that becomes a task the user created (`Task::startsCounting()`): it was never counted
+  before, it is live (`deleted_at` null) and standalone (`series_id` null). So:
+    - a new task counts once, and **a new series counts as one task** (one thing the user created; its occurrences are
+      computed, not stored);
+    - exception rows of one of the user's stored series (`series_id` set: a moved, edited, completed or skipped
+      occurrence) never count; one whose `series_id` points at anything else (an unknown id, another user's row, a
+      series refused earlier in the same push, or one that comes later in the batch) counts like a new task, so the
+      limit cannot be dodged by setting `series_id` (the app pushes a series before its exceptions);
+    - a new id that arrives already deleted (created and deleted offline) does not count, but bringing it back to life
+      later does;
+    - edits, completions, moves, deletes and label names never count, and deleting a task does not give its slot back.
+- **How it is counted.** `tasks.counted_at` holds the server time at which the row first started counting; it is set
+  on every write path (the sync, server-side changes; an exception row counted as above is stamped by the push), so tasks created while the account had a plan count in the week
+  they were made, and editing them later never counts. It is never sent to clients. Rows that existed before it got
+  their `created_at` (exceptions stay `null`). The weekly count is the user's rows with `counted_at` in the week.
+- **Over the limit.** The push keeps its batch semantics: everything else in the batch is applied, and each record that
+  would create a task past the 50th is not stored and is listed in `limited` (in request order). The count is taken in
+  the push's transaction, after the version lock, so two devices pushing at once cannot both take the last slot. The
+  app keeps those records pending (the draft on its limit sheet) and pushes them again after a purchase, or the next
+  week.
+
+A free account's push response adds two keys (paid and self-hosted responses are unchanged):
+
+```json
+{
+    "applied": ["…"],
+    "rejected": [],
+    "limited": ["0199e7a4-6c1e-7a0b-9f3e-2d4c5b6a7e8f"],
+    "free": {
+        "weeklyLimit": 50,
+        "createdThisWeek": 50,
+        "resetsAt": "2026-12-07T00:00:00Z"
+    },
+    "cursor": 42
+}
+```
+
+`limited` is the `free_limit` error: the app maps a non-empty list to its limit sheet. `free` is the same object
+`GET /api/v1/me` returns as `account.free` (`null` for an account with a plan or on a self-hosted instance):
+`weeklyLimit`, `createdThisWeek` (after the push) and `resetsAt`, when the week starts over (UTC).
+
+It limits creating, not storing: a series is one task however many weeks it repeats, and editing an existing task
+never counts. Tasks pushed after being made offline count in the week they reach the server.
+
+Not counted by the server: the apps' "demo tasks and tasks made before signing up do not count" rule. The server cannot
+tell those from new tasks without trusting the client's `created_at`, so a first push after signing up counts every
+new task in it. Google Calendar is not fed by a free account's pushes (a calendar connected while it had a plan stays
+as it was).
 
 ## Routes
 
 All behind `EnsureSaasEnabled` (`404` when SaaS mode is off), in `routes/billing.php` and `bootstrap/app.php`:
 
-| Route                                 | Name                     | Notes                                                                                                                                            |
-| ------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /plans`                          | `billing.plans`          | `auth`. The paywall (Inertia `billing/plans`, a card over the planner); `?processing=1` polls until a pending payment is confirmed. JSON: prices |
-| `GET\|POST /billing/checkout/{plan}`  | `billing.checkout`       | `auth`, `weekly` or `lifetime`. Inertia: external redirect to Checkout; plain JSON: `{ url }` (`409` if already owned)                           |
-| `POST /billing/promotion-code/{plan}` | `billing.promotion-code` | `auth`. Checks a promotion code for a plan: `{ code, price }` with the price it gives, or `422`                                                  |
-| `GET /billing/success`                | `billing.success`        | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` or `/plans?processing=1`                                  |
-| `GET /billing/portal`                 | `billing.portal`         | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                               |
-| `GET /settings/billing`               | `billing.edit`           | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                    |
-| `GET /billing/prices`                 | `billing.prices`         | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour) and the featured code, for the landing card              |
-| `GET /terms`, `GET /privacy`          | `legal.*`                | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                              |
-| `POST /stripe/webhook`                | `cashier.webhook`        | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                     |
+| Route                                 | Name                     | Notes                                                                                                                                                |
+| ------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /plans`                          | `billing.plans`          | `auth`. The paywall (Inertia `billing/plans`, a card over the planner); `?processing=1` polls until a pending payment is confirmed. JSON: prices     |
+| `GET\|POST /billing/checkout/{plan}`  | `billing.checkout`       | `auth`, `weekly`, `monthly` or `lifetime`. Inertia: external redirect to Checkout; plain JSON: `{ url }` (`409` if already owned)                    |
+| `POST /billing/promotion-code/{plan}` | `billing.promotion-code` | `auth`. Checks a promotion code for a plan: `{ code, price }` with the price it gives, or `422`                                                      |
+| `GET /billing/success`                | `billing.success`        | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` or `/plans?processing=1`                                      |
+| `GET /billing/portal`                 | `billing.portal`         | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                                   |
+| `GET /settings/billing`               | `billing.edit`           | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                        |
+| `GET /billing/prices`                 | `billing.prices`         | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour; `monthly` is `null` without its price) and the featured code |
+| `GET /terms`, `GET /privacy`          | `legal.*`                | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                                  |
+| `POST /stripe/webhook`                | `cashier.webhook`        | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
 
 `GET` on the checkout route lets a guest pick a plan before having an account: `auth` stores it as the intended URL,
 and Fortify sends the user back to it after logging in or registering.
@@ -111,7 +188,7 @@ coupon: Stripe allows one discount per session, so they never stack. Checkout's 
 `SAAS_FEATURED_PROMOTION_CODE` (e.g. `FOUNDER20`) shows one promotion code to everyone while it can be used.
 `PromotionCodes::featured()` looks it up like a typed code, with no customer (a code made for one customer is never
 featured; "first-time customers only" is fine, since visitors are new), and picks the first plan it applies to,
-Lifetime then Weekly. The answer is cached for 10 minutes (a minute after a Stripe error), so once the code is used up,
+Lifetime, then Monthly (when offered), then Weekly. The answer is cached for 10 minutes (a minute after a Stripe error), so once the code is used up,
 expired or deactivated it disappears on its own, with no deploy (it can still show for up to those 10 minutes; Checkout
 checks it again anyway). It fails closed: an unknown code or any error while asking Stripe hides it, and the prices
 still show. The prices (`GET /billing/prices` and the paywall's `plans` prop) then carry
@@ -161,11 +238,11 @@ coupon) in the Dashboard.
 the webhook) and from the webhook (so it also happens when the user never comes back). Webhooks, handled by
 `App\Http\Controllers\Billing\WebhookController` (Cashier's controller plus):
 
-| Event                                                                    | Effect                                                                   |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | A paid lifetime session grants lifetime (stores the payment intent)      |
-| `charge.refunded`                                                        | A full refund of the lifetime payment intent revokes lifetime            |
-| `customer.subscription.*`, `customer.*`, `invoice.*`                     | Cashier: stores and updates the weekly subscription; deleted ends access |
+| Event                                                                    | Effect                                                              |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `checkout.session.completed`, `checkout.session.async_payment_succeeded` | A paid lifetime session grants lifetime (stores the payment intent) |
+| `charge.refunded`                                                        | A full refund of the lifetime payment intent revokes lifetime       |
+| `customer.subscription.*`, `customer.*`, `invoice.*`                     | Cashier: stores and updates the subscription; deleted ends access   |
 
 Buying lifetime while subscribed weekly cancels the subscription at the end of its paid period (retried with the
 webhook if Stripe fails). Not handled automatically: refunds of weekly payments (cancel in the portal or Dashboard),
@@ -215,6 +292,7 @@ php artisan plainweek:grant-lifetime owner@example.com --revoke # remove it
 | `STRIPE_SECRET`                |                           | Secret key                                                                                      |
 | `STRIPE_WEBHOOK_SECRET`        |                           | Signing secret of the `/stripe/webhook` endpoint                                                |
 | `STRIPE_PRICE_WEEKLY`          | `plainweek_weekly`        | Lookup key of the weekly price                                                                  |
+| `STRIPE_PRICE_MONTHLY`         | `plainweek_monthly`       | Lookup key of the monthly price; Monthly is offered only while an active price has it           |
 | `STRIPE_PRICE_LIFETIME`        | `plainweek_lifetime`      | Lookup key of the lifetime price                                                                |
 
 The webhook endpoint must send the events in the table above.

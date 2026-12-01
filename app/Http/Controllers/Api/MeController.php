@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\Account\DeleteAccount;
+use App\Billing\FreeTier;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +18,8 @@ class MeController extends Controller
 {
     /**
      * The token's account and its entitlement, so an app can show the paywall before syncing. Same shape as the web's
-     * shared `auth.user` and `account` props.
+     * shared `auth.user` and `account` props, plus `account.free`: the weekly limit of a free account (SaaS mode, no
+     * plan), null otherwise.
      */
     public function show(Request $request): JsonResponse
     {
@@ -26,7 +28,10 @@ class MeController extends Controller
 
         return response()->json([
             'user' => $user,
-            'account' => $user->accountSummary(),
+            'account' => [
+                ...$user->accountSummary(),
+                'free' => FreeTier::appliesTo($user) ? FreeTier::summary($user) : null,
+            ],
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Billing\Plan;
+use App\Billing\StripeCatalog;
 use App\Enums\ReferralSource;
 use App\Support\Translations;
 use Database\Factories\UserFactory;
@@ -162,7 +163,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      */
     public function hasAccess(): bool
     {
-        return ! config('saas.enabled') || $this->plan() !== null;
+        return ! config('saas.enabled') || $this->hasPaidPlan();
     }
 
     /**
@@ -175,7 +176,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         $plan = $this->plan();
 
         return [
-            'hasAccess' => ! config('saas.enabled') || $plan !== null,
+            'hasAccess' => $this->hasAccess(),
             'plan' => $plan?->value,
         ];
     }
@@ -183,16 +184,26 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     /**
      * The plan that gives access in SaaS mode (null when it is off): lifetime
      * wins over a subscription that is active or cancelled but still in its
-     * paid period.
+     * paid period. Weekly and Monthly are the same `default` subscription on
+     * different prices, told apart by the price.
      */
     public function plan(): ?Plan
     {
         return match (true) {
             ! config('saas.enabled') => null,
             $this->hasLifetime() => Plan::Lifetime,
-            $this->subscribed('default') => Plan::Weekly,
+            $this->subscribed('default') => app(StripeCatalog::class)->subscriptionPlan($this->subscription('default')?->stripe_price),
             default => null,
         };
+    }
+
+    /**
+     * Lifetime or a valid subscription: what `plan()` checks, without asking which subscription it is (so it never
+     * asks Stripe).
+     */
+    private function hasPaidPlan(): bool
+    {
+        return $this->hasLifetime() || $this->subscribed('default');
     }
 
     public function hasLifetime(): bool

@@ -55,7 +55,7 @@ class BillingController extends Controller
      * a guest who picks a plan comes back here after logging in or signing up.
      * A plain JSON request gets `{ url }` (or a 409) instead of a redirect.
      */
-    public function checkout(Request $request, Plan $plan, StartCheckout $startCheckout, PromotionCodes $promotionCodes): HttpResponse
+    public function checkout(Request $request, Plan $plan, StartCheckout $startCheckout, PromotionCodes $promotionCodes, StripeCatalog $catalog): HttpResponse
     {
         $user = $this->user($request);
         $code = $this->code($request);
@@ -63,7 +63,8 @@ class BillingController extends Controller
         // A subscription that has not ended (even unpaid) is fixed in the portal, never doubled.
         $subscription = $user->subscription('default');
 
-        if ($user->hasLifetime() || ($plan === Plan::Weekly && $subscription !== null && ! $subscription->ended())) {
+        // Switching between Weekly and Monthly happens in the portal too.
+        if ($user->hasLifetime() || ($plan->isSubscription() && $subscription !== null && ! $subscription->ended())) {
             if ($this->wantsPlainJson($request)) {
                 return response()->json(['message' => __('You already have this plan.')], 409);
             }
@@ -72,6 +73,9 @@ class BillingController extends Controller
 
             return to_route('billing.edit');
         }
+
+        // Monthly is sold only once its price exists in Stripe (a missing Weekly or Lifetime price stays an error).
+        abort_if($plan === Plan::Monthly && ! $catalog->sells($plan), 404);
 
         // An invalid code is a validation error shown next to it, never a checkout without it.
         $promotionCodeId = $code === null ? null : $promotionCodes->resolve($code, $plan, $user)['id'];
@@ -97,8 +101,10 @@ class BillingController extends Controller
      * so the plan choice can show it before Checkout. `422` when it is not
      * valid for the plan.
      */
-    public function promotionCode(Request $request, Plan $plan, PromotionCodes $promotionCodes): JsonResponse
+    public function promotionCode(Request $request, Plan $plan, PromotionCodes $promotionCodes, StripeCatalog $catalog): JsonResponse
     {
+        abort_if($plan === Plan::Monthly && ! $catalog->sells($plan), 404);
+
         $request->validate(['code' => ['required', 'string', 'max:64']]);
 
         $offer = $promotionCodes->resolve((string) $this->code($request), $plan, $this->user($request));
@@ -194,17 +200,22 @@ class BillingController extends Controller
      * `featured` is the promotion code shown to everyone while it can be
      * used (never how many uses are left), null otherwise. `soldOut` is a
      * code that has run out, shown as sold out, null when none is set.
+     * `monthly` is null until its price exists in Stripe.
      *
-     * @return array{weekly: array{price: string}, lifetime: array<string, mixed>, featured: array<string, mixed>|null, soldOut: array{code: string}|null}
+     * @return array{weekly: array{price: string}, monthly: array{price: string}|null, lifetime: array<string, mixed>, featured: array<string, mixed>|null, soldOut: array{code: string}|null}
      */
     private function offers(StripeCatalog $catalog, PromotionCodes $promotionCodes): array
     {
         $weekly = $catalog->price(Plan::Weekly);
+        $monthly = $catalog->find(Plan::Monthly);
         $featured = $promotionCodes->featured();
 
         return [
             'weekly' => [
                 'price' => $this->format($weekly['amount'], $weekly['currency']),
+            ],
+            'monthly' => $monthly === null ? null : [
+                'price' => $this->format($monthly['amount'], $monthly['currency']),
             ],
             'lifetime' => $this->lifetimeOffer($catalog),
             'featured' => $featured === null ? null : [

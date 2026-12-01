@@ -4,7 +4,6 @@ use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\NativeSignInController;
 use App\Http\Controllers\SyncController;
 use App\Http\Middleware\AddResourceMetadataHeader;
-use App\Http\Middleware\EnsureHasAccess;
 use App\Http\Middleware\RememberTimezone;
 use App\Http\Middleware\TouchAccessToken;
 use Illuminate\Support\Facades\Route;
@@ -30,8 +29,9 @@ Route::prefix('v1')
         Route::delete('me', [MeController::class, 'destroy'])->middleware('throttle:api')->name('me.destroy');
 
         // Exactly the web sync contract (routes/web.php): same controller, validation, LWW, cursor, X-Sync-Format
-        // and X-Timezone; in SaaS mode a planless account gets 402.
-        Route::middleware(['throttle:sync', EnsureHasAccess::class, RememberTimezone::class])
+        // and X-Timezone. No EnsureHasAccess: in SaaS mode a planless account syncs here as a free account, with a
+        // weekly limit on new tasks (App\Billing\FreeTier); the web sync stays paid-only.
+        Route::middleware(['throttle:sync', RememberTimezone::class])
             ->prefix('sync')
             ->name('sync.')
             ->group(function () {

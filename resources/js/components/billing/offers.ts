@@ -4,6 +4,8 @@ import { t } from '@/lib/i18n';
 /** Prices of the plans as the server formats them from Stripe. */
 export type Offers = {
     weekly: { price: string };
+    /** Null until the monthly price exists in Stripe; missing in prices cached before it existed. */
+    monthly?: { price: string } | null;
     lifetime: LifetimeOffer;
     /** Missing in prices cached before it existed. */
     featured?: FeaturedCode | null;

@@ -99,9 +99,10 @@ function push(array $tasks, ?SyncFormat $format = SyncFormat::DailyRules): TestR
 }
 
 /**
- * SaaS mode on, with a fake Stripe that knows the two prices and the launch coupon.
+ * SaaS mode on, with a fake Stripe that knows the weekly and lifetime prices (and the monthly one with `$monthly`) and
+ * the launch coupon.
  */
-function enableSaas(): FakeStripe
+function enableSaas(bool $monthly = false): FakeStripe
 {
     config([
         'saas.enabled' => true,
@@ -115,6 +116,10 @@ function enableSaas(): FakeStripe
         'plainweek_lifetime' => ['id' => 'price_lifetime', 'object' => 'price', 'unit_amount' => 6400, 'currency' => 'eur', 'lookup_key' => 'plainweek_lifetime', 'product' => 'prod_lifetime'],
     ];
 
+    if ($monthly) {
+        $prices['plainweek_monthly'] = ['id' => 'price_monthly', 'object' => 'price', 'unit_amount' => 799, 'currency' => 'eur', 'lookup_key' => 'plainweek_monthly', 'product' => 'prod_monthly'];
+    }
+
     return FakeStripe::install()
         ->on('get', '/v1/prices', fn (array $params) => [
             'object' => 'list',
@@ -122,6 +127,9 @@ function enableSaas(): FakeStripe
             'has_more' => false,
             'data' => array_values(array_intersect_key($prices, array_flip($params['lookup_keys']))),
         ])
+        // Retrieving a price (a subscription's plan is told by its interval).
+        ->on('get', '/v1/prices/price_weekly', ['id' => 'price_weekly', 'object' => 'price', 'recurring' => ['interval' => 'week']])
+        ->on('get', '/v1/prices/price_monthly', ['id' => 'price_monthly', 'object' => 'price', 'recurring' => ['interval' => 'month']])
         ->on('get', '/v1/coupons/LAUNCH75', ['id' => 'LAUNCH75', 'object' => 'coupon', 'percent_off' => 75, 'valid' => true])
         ->on('post', '/v1/customers', ['id' => 'cus_test', 'object' => 'customer'])
         ->on('get', '/v1/customers/cus_test', ['id' => 'cus_test', 'object' => 'customer'])
@@ -193,23 +201,55 @@ function lifetimeSession(array $overrides = []): array
  */
 function weeklySubscriber(string $status = 'active', ?DateTimeInterface $endsAt = null): User
 {
+    return subscriber('weekly', $status, $endsAt);
+}
+
+/**
+ * A user with an active monthly subscription stored locally (the same `default` subscription on the monthly price).
+ */
+function monthlySubscriber(string $status = 'active', ?DateTimeInterface $endsAt = null): User
+{
+    return subscriber('monthly', $status, $endsAt);
+}
+
+function subscriber(string $plan, string $status, ?DateTimeInterface $endsAt): User
+{
     $user = User::factory()->create(['stripe_id' => 'cus_test']);
 
     $user->subscriptions()->create([
         'type' => 'default',
         'stripe_id' => 'sub_test',
         'stripe_status' => $status,
-        'stripe_price' => 'price_weekly',
+        'stripe_price' => "price_{$plan}",
         'quantity' => 1,
         'ends_at' => $endsAt,
     ])->items()->create([
         'stripe_id' => 'si_test',
-        'stripe_product' => 'prod_weekly',
-        'stripe_price' => 'price_weekly',
+        'stripe_product' => "prod_{$plan}",
+        'stripe_price' => "price_{$plan}",
         'quantity' => 1,
     ]);
 
     return $user;
+}
+
+/**
+ * Bearer headers for the app API, with the sync format header the web client sends.
+ *
+ * @return array<string, string>
+ */
+function apiAuth(string $token, ?SyncFormat $format = SyncFormat::DailyRules): array
+{
+    // Each request authenticates on its own, like separate app requests: the guard must not keep the last user.
+    app('auth')->forgetGuards();
+
+    $headers = ['Authorization' => "Bearer {$token}"];
+
+    if ($format !== null) {
+        $headers[SyncFormat::HEADER] = (string) $format->value;
+    }
+
+    return $headers;
 }
 
 /**

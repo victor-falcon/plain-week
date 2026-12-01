@@ -9,7 +9,9 @@ return [
     |
     | Off by default: a self-hosted instance has free accounts that sync and no
     | billing at all. When on (plainweek.eu), an account needs a paid plan
-    | (weekly subscription or lifetime) to sync; guests still plan locally.
+    | (weekly or monthly subscription, or lifetime) to sync on the web; the
+    | app API also syncs free accounts, with a weekly limit on new tasks.
+    | Guests still plan locally.
     |
     */
 
@@ -22,8 +24,18 @@ return [
 
     'prices' => [
         'weekly' => env('STRIPE_PRICE_WEEKLY', 'plainweek_weekly'),
+        // Optional: Monthly is offered only once a price with this lookup key exists in Stripe.
+        'monthly' => env('STRIPE_PRICE_MONTHLY', 'plainweek_monthly'),
         'lifetime' => env('STRIPE_PRICE_LIFETIME', 'plainweek_lifetime'),
     ],
+
+    /*
+    | Free accounts (no plan) on the app API: how many new tasks they may
+    | create per ISO week, in the user's time zone. The web sync stays
+    | paid-only.
+    */
+
+    'free_weekly_task_limit' => 50,
 
     /*
     | Stripe coupon applied to lifetime purchases (e.g. "LAUNCH75"). Empty

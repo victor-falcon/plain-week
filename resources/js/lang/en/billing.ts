@@ -18,6 +18,9 @@ export const billing = {
     'billing.weekly': 'Weekly',
     'billing.weeklyNote': 'Cancel anytime.',
     'billing.perWeek': 'per week',
+    'billing.monthly': 'Monthly',
+    'billing.monthlyNote': 'Cancel anytime.',
+    'billing.perMonth': 'per month',
     /** Screen-reader text before a struck-through price. */
     'billing.regularPrice': 'Regular price:',
     /** Screen-reader text before a struck-through price. */
