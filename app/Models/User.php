@@ -50,7 +50,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $oidc_sub
  */
 #[Fillable(['name', 'email', 'password', 'referral_source', 'locale'])]
-#[Hidden(['password', 'oidc_issuer', 'oidc_sub', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'stripe_id', 'pm_type', 'pm_last_four', 'lifetime_payment_id'])]
+#[Hidden(['storePurchases', 'password', 'oidc_issuer', 'oidc_sub', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'stripe_id', 'pm_type', 'pm_last_four', 'lifetime_payment_id'])]
 class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail, OAuthenticatable, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */

@@ -60,7 +60,9 @@ describe('verifying a purchase', function () {
             ->and($this->play->acknowledged)->toBe(['subscription:plainweek_monthly/token-monthly']);
 
         $this->getJson(route('api.me'), apiAuth($this->token))
-            ->assertJsonPath('account', ['hasAccess' => true, 'plan' => 'monthly', 'free' => null]);
+            ->assertJsonPath('account', ['hasAccess' => true, 'plan' => 'monthly', 'free' => null])
+            ->assertJsonMissingPath('user.store_purchases')
+            ->assertJsonMissingPath('user.storePurchases');
 
         Mail::assertQueued(WelcomeEmail::class, fn (WelcomeEmail $mail) => $mail->hasTo($this->user->email));
     });
