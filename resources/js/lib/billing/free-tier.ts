@@ -10,37 +10,31 @@ import type { FreeSummary, OutboxEntry, Task } from '@/lib/db/types';
  */
 
 /**
- * The summary describing the most recent week among the ones known (the
- * shared `account.free` prop, the last push's `free`): the latest `resetsAt`
- * wins and, for the same week, the higher count (it only grows within a
- * week).
+ * The summary to trust among the ones known (the shared `account.free` prop,
+ * the last push's `free`): among those whose week is still running, the
+ * highest count (it only grows within a week). Their `resetsAt` may differ
+ * by hours for the same week: the server learns the browser's time zone from
+ * the sync's `X-Timezone`, so the page props of a new account can still use
+ * the default zone. When every week is over, the latest one (its count no
+ * longer applies, see `remainingNewTasks`).
  */
 export function latestSummary(
-    ...summaries: Array<FreeSummary | null | undefined>
+    summaries: Array<FreeSummary | null | undefined>,
+    now: Date,
 ): FreeSummary | null {
-    let latest: FreeSummary | null = null;
+    const known = summaries.filter((summary): summary is FreeSummary =>
+        Boolean(summary),
+    );
+    const running = known.filter((summary) => !isWeekOver(summary, now));
+    const byCount = (a: FreeSummary, b: FreeSummary) =>
+        b.createdThisWeek - a.createdThisWeek ||
+        Date.parse(b.resetsAt) - Date.parse(a.resetsAt);
+    const byWeek = (a: FreeSummary, b: FreeSummary) =>
+        Date.parse(b.resetsAt) - Date.parse(a.resetsAt);
 
-    for (const summary of summaries) {
-        if (!summary) {
-            continue;
-        }
-
-        const order =
-            latest === null
-                ? 1
-                : Date.parse(summary.resetsAt) - Date.parse(latest.resetsAt);
-
-        if (
-            order > 0 ||
-            (order === 0 &&
-                latest !== null &&
-                summary.createdThisWeek > latest.createdThisWeek)
-        ) {
-            latest = summary;
-        }
-    }
-
-    return latest;
+    return running.length > 0
+        ? running.sort(byCount)[0]
+        : (known.sort(byWeek)[0] ?? null);
 }
 
 /** A stored summary (`meta.free_summary`), or null when it has not that shape. */

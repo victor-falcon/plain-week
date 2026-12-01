@@ -51,7 +51,7 @@ export async function estimateFreeTier(
     }
 
     const stored = await db.meta.get('free_summary');
-    const summary = latestSummary(free, asFreeSummary(stored?.value));
+    const summary = latestSummary([free, asFreeSummary(stored?.value)], now);
 
     if (summary === null) {
         return null;

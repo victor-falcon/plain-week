@@ -457,7 +457,9 @@ server ([saas.md](./saas.md#free-accounts)). The client estimates it so it can s
 too, and never waits on the network for it. Same rule as the native apps (their decision D17).
 
 - **Estimate** (`free-tier.ts`, pure and unit-tested; `free-limit.ts` reads Dexie): the freshest server summary (the
-  shared prop or `meta.free_summary` from the last push: the later `resetsAt` wins, then the higher count), its
+  shared prop or `meta.free_summary` from the last push: among those whose week is still running, the higher count;
+  their `resetsAt` may differ by hours for the same week, because the props of a new account can predate the time zone
+  the sync's `X-Timezone` teaches the server), its
   `createdThisWeek` (0 once its week is over), plus the rows that will count once pushed: outbox entries with
   `new_record` whose task is live, created after the account (`auth.user.created_at`: a guest's and the demo tasks
   never count, like on the server) and standalone or an exception of a series this device does not have. Edits never

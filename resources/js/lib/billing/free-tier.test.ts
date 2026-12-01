@@ -48,28 +48,48 @@ const NEW: OutboxEntry = { task_id: 'task-1', revision: 1, new_record: true };
 const EDIT: OutboxEntry = { task_id: 'task-1', revision: 2 };
 
 describe('latestSummary', () => {
-    it('picks the summary of the latest week', () => {
+    it('takes the highest count among the running weeks', () => {
+        const before = summary({ createdThisWeek: 2 });
+        const after = summary({ createdThisWeek: 4 });
+
+        expect(latestSummary([before, after], NOW)).toBe(after);
+        expect(latestSummary([after, before], NOW)).toBe(after);
+    });
+
+    it('treats the same week in another time zone as the same week', () => {
+        // Props from before the server knew the browser's zone, then a push.
+        const props = summary({
+            createdThisWeek: 0,
+            resetsAt: '2026-12-07T00:00:00Z',
+        });
+        const push = summary({
+            createdThisWeek: 5,
+            resetsAt: '2026-12-06T23:00:00Z',
+        });
+
+        expect(latestSummary([props, push], NOW)).toBe(push);
+    });
+
+    it('ignores a week that is over while a running one is known', () => {
         const old = summary({
             resetsAt: '2026-11-30T00:00:00Z',
             createdThisWeek: 5,
         });
         const current = summary({ createdThisWeek: 1 });
 
-        expect(latestSummary(old, current)).toBe(current);
-        expect(latestSummary(current, old)).toBe(current);
+        expect(latestSummary([old, current], NOW)).toBe(current);
     });
 
-    it('takes the higher count within the same week', () => {
-        const before = summary({ createdThisWeek: 2 });
-        const after = summary({ createdThisWeek: 4 });
+    it('falls back to the latest week when every one is over', () => {
+        const older = summary({ resetsAt: '2026-11-23T00:00:00Z' });
+        const old = summary({ resetsAt: '2026-11-30T00:00:00Z' });
 
-        expect(latestSummary(before, after)).toBe(after);
-        expect(latestSummary(after, before)).toBe(after);
+        expect(latestSummary([older, old], NOW)).toBe(old);
     });
 
     it('skips missing summaries', () => {
-        expect(latestSummary(null, undefined)).toBeNull();
-        expect(latestSummary(null, summary())).toEqual(summary());
+        expect(latestSummary([null, undefined], NOW)).toBeNull();
+        expect(latestSummary([null, summary()], NOW)).toEqual(summary());
     });
 });
 
