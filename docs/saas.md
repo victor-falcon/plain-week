@@ -50,9 +50,10 @@ Registration (`App\Actions\Fortify\CreateNewUser`) stores two extra columns on `
 (`users.lifetime_purchased_at` set) or a `default` subscription that Cashier considers valid (active, or cancelled but
 still in its paid period). `User::plan()` returns `Plan::Lifetime`, `Plan::Monthly`, `Plan::Weekly` or `null`;
 lifetime wins. Weekly and Monthly are one subscription type, so `plan()` tells them apart by the subscription's price:
-`StripeCatalog::subscriptionPlan()` answers Monthly when it is the (cached) monthly price, Weekly otherwise. While
-Stripe cannot be reached it answers Weekly (and waits a minute before asking again); `hasAccess()` never asks Stripe,
-so access is never affected.
+`StripeCatalog::subscriptionPlan()` answers Monthly when that price bills every month, Weekly otherwise. It goes by the
+interval, not by the current `plainweek_monthly` price, so subscribers on a replaced or archived price keep their plan;
+a price's interval never changes, so it is asked once and cached for good. While Stripe cannot be reached it answers
+Weekly (and waits a minute before asking again); `hasAccess()` never asks Stripe, so access is never affected.
 
 It is used by:
 
