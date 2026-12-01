@@ -56,7 +56,7 @@ class GooglePlayPurchaseController extends Controller
                 'state' => $purchase->state->value,
                 'expiresAt' => $purchase->expires_at?->toIso8601ZuluString(),
             ],
-            'account' => $user->appAccountSummary(),
+            'account' => $user->accountSummary(),
         ]);
     }
 

@@ -230,7 +230,7 @@ test('in SaaS mode an account without a plan syncs over the API as a free accoun
         ->assertOk()
         ->assertJsonPath('account.hasAccess', false)
         ->assertJsonPath('account.plan', null)
-        ->assertJsonPath('account.free.weeklyLimit', 50)
+        ->assertJsonPath('account.free.weeklyLimit', 5)
         ->assertJsonPath('account.free.createdThisWeek', 0);
 
     $this->postJson(route('api.sync.push'), ['tasks' => []], apiAuth($token))->assertOk();

@@ -40,8 +40,9 @@ Same shape on the client and on the wire. Keys are `snake_case` both on the wire
 | `deleted_at`      | ISO-8601 string \| `null`                                                                                                                              | Soft delete (tombstone). Never hard-delete through sync                                |
 
 Server-only columns: `user_id` (foreign key), `version` (unsigned bigint, monotonically increasing, assigned on every
-accepted write) and `counted_at` (server time at which the row first became a live, standalone task; it drives the
-free tier's weekly count, see [saas.md](./saas.md#free-accounts-on-the-app-api)).
+accepted write) and `counted_at` (server time at which the row first became a live, standalone task; the Unix epoch for
+a task made before the account existed, which never counts; it drives the free tier's weekly count, see
+[saas.md](./saas.md#free-accounts)).
 
 ## Data model: TaskLabel
 
@@ -107,8 +108,8 @@ The server treats the three fields as plain synced columns (same LWW, same push/
 ## Sync endpoints
 
 Web routes with session auth and CSRF, JSON in and out. All require authentication; guests get `401`. In SaaS mode an
-account without a paid plan gets `402 Payment Required` ([saas.md](./saas.md)); a self-hosted instance never sends it.
-On the [App API](#app-api) the same account syncs instead, as a free account with a weekly limit on new tasks.
+account without a paid plan syncs as a [free account](./saas.md#free-accounts), with a weekly limit on new tasks, here
+and on the [App API](#app-api) alike; a self-hosted instance has no limit.
 Each user may send 120 sync requests a minute (`throttle:sync`, shared with the app API), then `429`. Token clients
 (native apps) use the same contract under `/api/v1/sync/*`, see [App API](#app-api).
 
@@ -142,9 +143,9 @@ Labels follow the same last-write-wins rule, keyed by the user and `color`, and 
 as the tasks of the push. They are never rejected and are not listed in `applied` or `rejected` (which hold task ids).
 
 Response `200`: `{ "applied": [ids], "rejected": [ids], "cursor": <max version for this user, tasks and labels> }`.
-Validation errors return `422` in Laravel's standard shape. A free account on the App API (SaaS mode, no plan) also
+Validation errors return `422` in Laravel's standard shape. A free account (SaaS mode, no plan) also
 gets `limited` (new tasks refused by its weekly limit, not stored) and `free` (its count); see
-[Free accounts](./saas.md#free-accounts-on-the-app-api).
+[Free accounts](./saas.md#free-accounts).
 
 ### `GET /sync/pull?cursor=<int, default 0>&limit=<int 1–1000, default 500>`
 
@@ -930,8 +931,8 @@ Laravel provides:
 | `POST /mcp` and the `/oauth`, `.well-known`  |                                       | See [MCP server](#mcp-server).                                                       |
 | `/api/v1/*`                                  | `api.*`                               | Bearer token (`auth:api`), except `/api/v1/auth/*`. See [App API](#app-api).         |
 
-¹ Plus `EnsureHasAccess`: in SaaS mode a signed-in account without a paid plan is redirected to the paywall (pages) or
-gets `402` (sync). Billing and legal routes are listed in [saas.md](./saas.md).
+¹ No `EnsureHasAccess` on the planner, the sync or Web Push: in SaaS mode an account without a paid plan uses them as a
+[free account](./saas.md#free-accounts). Billing and legal routes are listed in [saas.md](./saas.md).
 
 ² Plus `EnsureGoogleCalendarConfigured`: `404` unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. Only
 connecting needs a plan in SaaS mode, so an account whose plan lapsed can still see and remove its connection.
@@ -1345,7 +1346,7 @@ shared Inertia prop `notifications` is `{ enabled: false, vapidPublicKey: null }
       the clock reaches it (02:30 → 03:30); a repeated one counts once.
 - **Sending** (`notifications:send`, every minute, `withoutOverlapping(5)`): it queues one `SendPushNotifications` job
   per user with at least one subscription (unique per user while queued, so a stopped worker does not pile them up).
-  The job skips accounts without access in SaaS mode, claims each due notification in `sent_notifications` (only the
+  The job sends to every account (free ones included in SaaS mode), claims each due notification in `sent_notifications` (only the
   run that inserts the row sends it) and hands everything to `PushSender` (`WebPushSender` on `minishlink/web-push`:
   aes128gcm encryption, VAPID, one batched flush, `Urgency: high` so Android delivers it while the device dozes
   instead of when it wakes up). The TTL (how long a push service keeps it for an offline device) is per kind
@@ -1398,7 +1399,7 @@ push; browsers pick changes up on their next pull. The offline-first rule is unt
 - **No paywall.** In SaaS mode an account without a plan goes through the whole flow: `EnsureHasAccess` is not on the
   `/oauth` routes, login, sign-up, the two-factor challenge and email verification return to the intended
   `/oauth/authorize` URL, and the web sync's paywall redirect (`showPaywall`) never leaves an `/oauth/` page. The web
-  planner (`/`) still sends that account to `/plans`; a native app's free account syncs over the App API.
+  planner (`/`) opens for that account too; a free account syncs on the web and over the App API alike.
 - **Who may register.** Registration is open and any redirect domain is accepted (`config/mcp.php`): connectors live
   on claude.ai, other hosts and localhost callbacks. The consent card names the client and shows the redirect host
   prominently, so a look-alike client name gives itself away; the user approves every client.
@@ -1527,16 +1528,16 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
   registered, the app trades an Apple or Google ID token for the same tokens ([Native sign-in](#native-sign-in)).
 - **Sync.** The exact web contract: validation, last-write-wins, cursor, `X-Sync-Format`, `X-Timezone`
   (`RememberTimezone`), the 500-record batches and the raw strings (no trimming, no empty-to-null). One difference, in
-  SaaS mode only: an account without a plan is not refused (the web sync answers it `402`) but syncs as a **free
-  account**: a push may create at most 50 new tasks per ISO week in the user's time zone. A record over the limit is
+  SaaS mode only: an account without a plan is not refused but syncs as a **free
+  account**, like on the web: a push may create at most 5 new tasks per ISO week in the user's time zone. A record over the limit is
   not stored and is listed in the response's `limited` (the error code `free_limit`); the rest of the batch is applied
   as usual, and edits, completions, deletes, tombstones, exception rows and labels always pass. The response then also
   carries `free: { weeklyLimit, createdThisWeek, resetsAt }`. The rules (what counts, a series counts as one) are in
-  [saas.md](./saas.md#free-accounts-on-the-app-api).
+  [saas.md](./saas.md#free-accounts).
 - **Plan.** `account.plan` is `weekly`, `monthly`, `lifetime` or `null`, whether bought on the web, in Google Play
   (`POST /api/v1/billing/google-play`, see [saas.md](./saas.md#google-play)) or in the App Store
   (`POST /api/v1/billing/app-store`, see [saas.md](./saas.md#app-store)). `account.free` is the free account's weekly
-  count (`{ weeklyLimit: 50, createdThisWeek, resetsAt }`, `resetsAt` the next Monday 00:00 in the user's time zone, as
+  count (`{ weeklyLimit: 5, createdThisWeek, resetsAt }`, `resetsAt` the next Monday 00:00 in the user's time zone, as
   UTC) and `null` for an account with a plan or on a self-hosted instance.
 - **Errors** are always JSON. Without a valid token the answer is `401` with
   `WWW-Authenticate: Bearer realm="plain-week", resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/api/v1"`

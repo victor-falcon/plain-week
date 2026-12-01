@@ -181,7 +181,7 @@ test('a monthly subscriber has the monthly plan, can upgrade to lifetime but not
 
     expect($user->plan()?->value)->toBe('monthly')
         ->and($user->hasAccess())->toBeTrue()
-        ->and($user->accountSummary())->toBe(['hasAccess' => true, 'plan' => 'monthly']);
+        ->and($user->accountSummary())->toBe(['hasAccess' => true, 'plan' => 'monthly', 'free' => null]);
 
     $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
         ->where('plan', 'monthly')

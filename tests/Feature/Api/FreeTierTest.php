@@ -14,7 +14,8 @@ beforeEach(function () {
     enableSaas();
     // A Wednesday.
     $this->travelTo(new DateTimeImmutable('2026-12-02T12:00:00Z'));
-    $this->user = User::factory()->create();
+    // Signed up before every task here (wireTask() is from 2026-10-15): tasks made before it never count.
+    $this->user = User::factory()->create(['created_at' => '2026-10-01 00:00:00']);
     $this->token = personalToken($this->user);
 });
 
@@ -43,8 +44,8 @@ function createFreeTasks(int $count): array
     return $tasks;
 }
 
-test('a free account creates up to 50 tasks a week; the 51st is limited and not stored', function () {
-    createFreeTasks(49);
+test('a free account creates up to 5 tasks a week; the 6th is limited and not stored', function () {
+    createFreeTasks(4);
     $last = wireTask();
     $over = wireTask();
 
@@ -53,17 +54,17 @@ test('a free account creates up to 50 tasks a week; the 51st is limited and not 
         ->assertJsonPath('applied', [$last['id']])
         ->assertJsonPath('rejected', [])
         ->assertJsonPath('limited', [$over['id']])
-        ->assertJsonPath('free', ['weeklyLimit' => 50, 'createdThisWeek' => 50, 'resetsAt' => '2026-12-07T00:00:00Z']);
+        ->assertJsonPath('free', ['weeklyLimit' => 5, 'createdThisWeek' => 5, 'resetsAt' => '2026-12-07T00:00:00Z']);
 
     expect(Task::find($over['id']))->toBeNull()
-        ->and($this->user->tasks()->count())->toBe(50);
+        ->and($this->user->tasks()->count())->toBe(5);
 
     $this->getJson(route('api.me'), apiAuth($this->token))
-        ->assertJsonPath('account.free.createdThisWeek', 50);
+        ->assertJsonPath('account.free.createdThisWeek', 5);
 });
 
 test('at the limit, edits, completions, moves, deletes and label names still pass', function () {
-    $tasks = createFreeTasks(50);
+    $tasks = createFreeTasks(5);
     $edited = [...$tasks[0], 'text' => 'Renamed', 'updated_at' => '2026-12-02T12:00:00.000Z'];
     $done = [...$tasks[1], 'done' => true, 'done_at' => '2026-12-02T12:00:00.000Z', 'updated_at' => '2026-12-02T12:00:00.000Z'];
     $moved = [...$tasks[2], 'date' => null, 'someday_column' => 1, 'updated_at' => '2026-12-02T12:00:00.000Z'];
@@ -81,17 +82,17 @@ test('at the limit, edits, completions, moves, deletes and label names still pas
 });
 
 test('deleting a task does not give its slot back', function () {
-    $tasks = createFreeTasks(50);
+    $tasks = createFreeTasks(5);
 
     freePush([[...$tasks[0], 'deleted_at' => '2026-12-02T12:00:00.000Z', 'updated_at' => '2026-12-02T12:00:00.000Z']])
-        ->assertJsonPath('free.createdThisWeek', 50);
+        ->assertJsonPath('free.createdThisWeek', 5);
 
     $new = wireTask();
     freePush([$new])->assertJsonPath('limited', [$new['id']]);
 });
 
 test('a series counts as one task and its exception rows never count', function () {
-    createFreeTasks(49);
+    createFreeTasks(4);
     $series = wireTask(['recurrence' => ['type' => 'weekly', 'weekdays' => [3]], 'date' => '2026-12-02']);
     $exception = wireTask(['series_id' => $series['id'], 'occurrence_date' => '2026-12-09', 'date' => '2026-12-10']);
 
@@ -99,7 +100,7 @@ test('a series counts as one task and its exception rows never count', function 
         ->assertOk()
         ->assertJsonPath('applied', [$series['id'], $exception['id']])
         ->assertJsonPath('limited', [])
-        ->assertJsonPath('free.createdThisWeek', 50);
+        ->assertJsonPath('free.createdThisWeek', 5);
 
     // At the limit, a new exception of the series (moving one occurrence) still passes.
     $another = wireTask(['series_id' => $series['id'], 'occurrence_date' => '2026-12-16', 'date' => '2026-12-17']);
@@ -107,7 +108,7 @@ test('a series counts as one task and its exception rows never count', function 
 });
 
 test('an exception row only skips the count when it points at one of the user\'s series', function () {
-    createFreeTasks(50);
+    createFreeTasks(5);
     $stranger = Task::factory()->create(['recurrence' => ['type' => 'weekly', 'weekdays' => [1]]]);
     $plain = Task::query()->where('user_id', $this->user->id)->firstOrFail();
     $exception = fn (string $seriesId) => wireTask(['series_id' => $seriesId, 'occurrence_date' => '2026-12-09', 'date' => '2026-12-10']);
@@ -123,7 +124,7 @@ test('an exception row only skips the count when it points at one of the user\'s
 });
 
 test('the exceptions of a series refused by the limit are refused too', function () {
-    createFreeTasks(50);
+    createFreeTasks(5);
     $series = wireTask(['recurrence' => ['type' => 'weekly', 'weekdays' => [3]], 'date' => '2026-12-02']);
     $exception = wireTask(['series_id' => $series['id'], 'occurrence_date' => '2026-12-09', 'date' => '2026-12-10']);
 
@@ -137,7 +138,7 @@ test('below the limit an exception of an unknown series takes a slot', function 
 });
 
 test('a new tombstone does not count, but bringing it back to life does', function () {
-    createFreeTasks(50);
+    createFreeTasks(5);
     $tombstone = wireTask(['deleted_at' => '2026-12-02T12:00:00.000Z']);
 
     freePush([$tombstone])->assertJsonPath('applied', [$tombstone['id']])->assertJsonPath('limited', []);
@@ -149,10 +150,10 @@ test('a new tombstone does not count, but bringing it back to life does', functi
 });
 
 test('the week starts on Monday in the user\'s time zone', function () {
-    // Sunday 23:30 in Madrid (22:30 UTC): still the week of the first 50.
+    // Sunday 23:30 in Madrid (22:30 UTC): still the week of the first 5.
     $this->user->forceFill(['timezone' => 'Europe/Madrid'])->save();
     $this->travelTo(new DateTimeImmutable('2026-12-06T22:30:00Z'));
-    createFreeTasks(50);
+    createFreeTasks(5);
 
     $early = wireTask();
     freePush([$early])->assertJsonPath('limited', [$early['id']]);
@@ -161,34 +162,27 @@ test('the week starts on Monday in the user\'s time zone', function () {
     $this->travelTo(new DateTimeImmutable('2026-12-06T23:00:00Z'));
     freePush([$early])
         ->assertJsonPath('applied', [$early['id']])
-        ->assertJsonPath('free', ['weeklyLimit' => 50, 'createdThisWeek' => 1, 'resetsAt' => '2026-12-13T23:00:00Z']);
+        ->assertJsonPath('free', ['weeklyLimit' => 5, 'createdThisWeek' => 1, 'resetsAt' => '2026-12-13T23:00:00Z']);
 });
 
 test('tasks created while the account had a plan never count, nor do their later edits', function () {
-    $tasks = array_map(fn () => wireTask(), range(1, 50));
     $subscriber = weeklySubscriber();
+    $tasks = array_map(fn () => wireTask(['created_at' => '2026-12-02T12:00:00.000Z']), range(1, 5));
     $token = personalToken($subscriber);
     $this->postJson(route('api.sync.push'), ['tasks' => $tasks], apiAuth($token))
         ->assertOk()
         ->assertJsonMissingPath('limited')
         ->assertJsonMissingPath('free');
 
-    // The subscription ends: the account is free now, and its 50 tasks were created this week.
+    // The subscription ends: the account is free now, and its 5 tasks were created this week.
     $subscriber->subscription('default')->forceFill(['stripe_status' => 'canceled', 'ends_at' => now()->subMinute()])->save();
     $edited = [...$tasks[0], 'text' => 'Still mine', 'updated_at' => '2026-12-02T12:00:00.000Z'];
-    $new = wireTask();
+    $new = wireTask(['created_at' => '2026-12-02T12:00:00.000Z']);
 
     $this->postJson(route('api.sync.push'), ['tasks' => [$edited, $new]], apiAuth($token))
         ->assertOk()
         ->assertJsonPath('applied', [$edited['id']])
         ->assertJsonPath('limited', [$new['id']]);
-});
-
-test('a free account still gets 402 on the web sync', function () {
-    $this->actingAs($this->user);
-
-    push([wireTask()])->assertPaymentRequired();
-    $this->getJson(route('sync.pull'))->assertPaymentRequired();
 });
 
 test('an account with a plan has no limit and the push response is unchanged', function () {

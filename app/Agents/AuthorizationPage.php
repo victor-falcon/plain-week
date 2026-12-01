@@ -26,9 +26,9 @@ final class AuthorizationPage
 
         $redirectUri = $request->query('redirect_uri');
 
-        // No `account` prop: it would replace the shared one (the plan, `User::accountSummary()`), and without its
-        // `hasAccess` the client would sync a planless account, get a 402 and leave for the paywall. The card reads the
-        // signed-in user from the shared `auth.user`.
+        // No `account` prop: it would replace the shared one (the plan and a free account's weekly count,
+        // `User::accountSummary()`), which the client's sync reads. The card reads the signed-in user from the shared
+        // `auth.user`.
         return Inertia::render('oauth/authorize', [
             'client' => [
                 'id' => (string) $client->getKey(),

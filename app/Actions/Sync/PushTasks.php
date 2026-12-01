@@ -22,10 +22,14 @@ class PushTasks
      * Label records ({@see TaskLabel}) follow the same last-write-wins rule, keyed by the user and the color, and take
      * their versions from the same block. They are not reported in `applied` (which lists task ids).
      *
-     * With `$limitNewTasks` (a free account on the app API, {@see FreeTier}), a record that would create a task once the
+     * With `$limitNewTasks` (a free account, {@see FreeTier}), a record that would create a task once the
      * week's limit is reached is not stored and goes to `limited` (a key only present then); the rest of the batch is
      * applied as usual. The count is taken inside the transaction, after the version lock, so concurrent pushes cannot
      * both take the last slot.
+     *
+     * A row never counted whose client `created_at` is earlier than the account's (a guest's tasks, pushed by the first
+     * sync after signing up) is stored as never counting ({@see Task::markNeverCounted()}), with or without the limit:
+     * it is never limited, and later edits do not count it either.
      *
      * @param  list<array<string, mixed>>  $records  Validated wire records.
      * @param  list<array{color: string, name: string, updated_at: string}>  $labels  Validated label records.
@@ -67,7 +71,9 @@ class PushTasks
                         continue;
                     }
 
-                    $creates = $allowance !== null && $this->createsTask($record, $task, $user, $stored);
+                    // Made before the account existed (a guest's tasks, pushed by the first sync): never counted.
+                    $predatesAccount = $task?->counted_at === null && $this->predatesAccount($record, $user);
+                    $creates = ! $predatesAccount && $allowance !== null && $this->createsTask($record, $task, $user, $stored);
 
                     if ($creates) {
                         if ($allowance === 0) {
@@ -83,7 +89,9 @@ class PushTasks
                     $task->fill($record);
 
                     // A standalone row is stamped by the model; an exception row whose series is unknown is stamped here.
-                    if ($creates) {
+                    if ($predatesAccount) {
+                        $task->markNeverCounted();
+                    } elseif ($creates) {
                         $task->counted_at ??= CarbonImmutable::now();
                     }
 
@@ -165,6 +173,17 @@ class PushTasks
         $series = $stored[$seriesId] ?? null;
 
         return $series === null || $series->user_id !== $user->id || $series->recurrence === null;
+    }
+
+    /**
+     * Whether the record says it was made before the account existed. Trusts the client's `created_at`: a custom client
+     * could backdate it (an accepted risk, see docs/saas.md).
+     *
+     * @param  array<string, mixed>  $record
+     */
+    private function predatesAccount(array $record, User $user): bool
+    {
+        return $user->created_at !== null && CarbonImmutable::parse($record['created_at'], 'UTC')->lt($user->created_at);
     }
 
     /**

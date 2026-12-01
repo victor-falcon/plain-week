@@ -148,7 +148,7 @@ describe('verifying a purchase', function () {
             ->assertOk()
             ->assertJsonPath('purchase.state', 'pending')
             ->assertJsonPath('account.hasAccess', false)
-            ->assertJsonPath('account.free.weeklyLimit', 50);
+            ->assertJsonPath('account.free.weeklyLimit', 5);
 
         expect($this->play->acknowledged)->toBe([]);
 
@@ -220,7 +220,8 @@ describe('verifying a purchase', function () {
 
 describe('entitlement', function () {
     test('a Play subscription lifts the free tier: new tasks over the weekly limit sync', function () {
-        $tasks = array_map(fn () => wireTask(), range(1, 51));
+        // Made after signing up, so they count.
+        $tasks = array_map(fn () => wireTask(['created_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z')]), range(1, 6));
         $this->postJson(route('api.sync.push'), ['tasks' => $tasks], apiAuth($this->token))
             ->assertOk()
             ->assertJsonCount(1, 'limited');
@@ -228,9 +229,9 @@ describe('entitlement', function () {
         $this->play->subscribe('token-monthly');
         reportPlayPurchase('plainweek_monthly', 'token-monthly')->assertOk();
 
-        $this->postJson(route('api.sync.push'), ['tasks' => [$tasks[50]]], apiAuth($this->token))
+        $this->postJson(route('api.sync.push'), ['tasks' => [$tasks[5]]], apiAuth($this->token))
             ->assertOk()
-            ->assertJsonPath('applied', [$tasks[50]['id']])
+            ->assertJsonPath('applied', [$tasks[5]['id']])
             ->assertJsonMissingPath('limited')
             ->assertJsonMissingPath('free');
     });
@@ -244,7 +245,7 @@ describe('entitlement', function () {
         $this->getJson(route('api.me'), apiAuth($this->token))
             ->assertJsonPath('account.hasAccess', false)
             ->assertJsonPath('account.plan', null)
-            ->assertJsonPath('account.free.weeklyLimit', 50);
+            ->assertJsonPath('account.free.weeklyLimit', 5);
     });
 
     test('lifetime on Play wins over a Stripe subscription', function () {

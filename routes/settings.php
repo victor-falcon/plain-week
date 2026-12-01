@@ -44,8 +44,8 @@ Route::middleware(['auth'])->group(function () {
     Route::inertia('settings/data', 'settings/data')->name('data.edit');
 
     // Push notifications: only when the instance has VAPID keys. Whether this browser is subscribed lives in the
-    // browser (routes/web.php has the subscription endpoints).
-    Route::middleware([EnsureWebPushConfigured::class, EnsureHasAccess::class])->group(function () {
+    // browser (routes/web.php has the subscription endpoints). Every account has them, free ones included in SaaS mode.
+    Route::middleware(EnsureWebPushConfigured::class)->group(function () {
         Route::get('settings/notifications', [NotificationsController::class, 'edit'])->name('notifications.edit');
         Route::patch('settings/notifications', [NotificationsController::class, 'update'])->name('notifications.update');
     });

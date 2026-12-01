@@ -27,7 +27,7 @@ export type Oidc = {
     label: string | null;
 };
 
-/** SaaS mode (`SAAS_ENABLED`): accounts need a paid plan to sync. */
+/** SaaS mode (`SAAS_ENABLED`): accounts without a paid plan sync as free accounts, with a weekly limit on new tasks. */
 export type Saas = {
     enabled: boolean;
 };
@@ -52,10 +52,21 @@ export type Mcp = {
 
 export type Plan = 'weekly' | 'monthly' | 'lifetime';
 
+/** A free account's weekly limit on new tasks (SaaS mode, no plan). */
+export type FreeTier = {
+    weeklyLimit: number;
+    /** New tasks created this ISO week, in the user's time zone. */
+    createdThisWeek: number;
+    /** When the week starts over: the next Monday 00:00 in the user's time zone, as an ISO 8601 UTC instant. */
+    resetsAt: string;
+};
+
 /** The signed-in account's entitlement. `hasAccess` is always true when SaaS mode is off. */
 export type Account = {
     hasAccess: boolean;
     plan: Plan | null;
+    /** The weekly limit of a free account; null with a plan or on a self-hosted instance. */
+    free: FreeTier | null;
 };
 
 export type Passkey = {

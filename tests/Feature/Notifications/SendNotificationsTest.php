@@ -410,13 +410,13 @@ describe('delivery', function () {
         expect($this->sender->messages())->toBe([]);
     });
 
-    test('nothing is sent to an account without a plan in SaaS mode', function () {
+    test('a free account in SaaS mode gets its notifications too', function () {
         config(['saas.enabled' => true]);
         notifiedTask();
 
         sendNotificationsAt('2026-10-27 08:00:00');
 
-        expect($this->sender->messages())->toBe([]);
+        expect($this->sender->messages())->toHaveCount(1);
     });
 
     test('sent notifications are pruned after a few days', function () {

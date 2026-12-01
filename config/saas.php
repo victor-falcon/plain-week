@@ -8,10 +8,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | Off by default: a self-hosted instance has free accounts that sync and no
-    | billing at all. When on (plainweek.eu), an account needs a paid plan
-    | (weekly or monthly subscription, or lifetime) to sync on the web; the
-    | app API also syncs free accounts, with a weekly limit on new tasks.
-    | Guests still plan locally.
+    | billing at all. When on (plainweek.eu), an account without a paid plan
+    | (weekly or monthly subscription, or lifetime) syncs as a free account,
+    | with a weekly limit on new tasks. Guests still plan locally.
     |
     */
 
@@ -30,12 +29,12 @@ return [
     ],
 
     /*
-    | Free accounts (no plan) on the app API: how many new tasks they may
-    | create per ISO week, in the user's time zone. The web sync stays
-    | paid-only.
+    | Free accounts (no plan): how many new tasks they may create per ISO
+    | week, in the user's time zone. Applies to the web sync and the app API
+    | alike. Tasks made before signing up never count.
     */
 
-    'free_weekly_task_limit' => 50,
+    'free_weekly_task_limit' => 5,
 
     /*
     | Stripe coupon applied to lifetime purchases (e.g. "LAUNCH75"). Empty

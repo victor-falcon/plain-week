@@ -27,7 +27,7 @@ class MeController extends Controller
 
         return response()->json([
             'user' => $user,
-            'account' => $user->appAccountSummary(),
+            'account' => $user->accountSummary(),
         ]);
     }
 

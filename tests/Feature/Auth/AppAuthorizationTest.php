@@ -147,8 +147,11 @@ test('a user without a plan who verifies the email during an app authorization g
         ->and($user->fresh()->hasVerifiedEmail())->toBeTrue();
 });
 
-test('a user without a plan who opens the planner is still sent to the paywall', function () {
-    $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('billing.plans'));
+test('a user without a plan who opens the planner gets it, as a free account', function () {
+    $this->actingAs(User::factory()->create())
+        ->get('/')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('planner')->where('account.free.weeklyLimit', 5));
 });
 
 test('a user without a plan who denies the app goes back to it with access_denied', function () {

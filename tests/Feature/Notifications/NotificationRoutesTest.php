@@ -114,10 +114,16 @@ describe('settings', function () {
         expect($this->user->fresh()->notification_morning_time)->toBe('08:00');
     })->with(['', '8:00', '24:00', '08:60', '08:00:00', 'soon', null]);
 
-    test('an account without a plan in SaaS mode is sent to the paywall', function () {
+    test('a free account in SaaS mode opens the page and sets its morning time', function () {
         config(['saas.enabled' => true]);
 
-        $this->actingAs($this->user)->get(route('notifications.edit'))->assertRedirect(route('billing.plans'));
+        $this->actingAs($this->user)->get(route('notifications.edit'))->assertOk();
+        $this->actingAs($this->user)
+            ->from(route('notifications.edit'))
+            ->patch(route('notifications.update'), ['morning_time' => '07:15'])
+            ->assertRedirect(route('notifications.edit'));
+
+        expect($this->user->fresh()->notification_morning_time)->toBe('07:15');
     });
 });
 
@@ -200,13 +206,14 @@ describe('subscriptions', function () {
         expect(PushSubscription::count())->toBe(1);
     });
 
-    test('an account without a plan in SaaS mode cannot subscribe, but can unsubscribe', function () {
-        $this->actingAs($this->user)->postJson(route('notifications.subscriptions.store'), browserSubscription())->assertNoContent();
+    test('a free account in SaaS mode subscribes and unsubscribes', function () {
         config(['saas.enabled' => true]);
 
         $this->actingAs($this->user)
             ->postJson(route('notifications.subscriptions.store'), browserSubscription())
-            ->assertStatus(402);
+            ->assertNoContent();
+        expect(PushSubscription::count())->toBe(1);
+
         $this->actingAs($this->user)
             ->deleteJson(route('notifications.subscriptions.destroy'), ['endpoint' => 'https://fcm.googleapis.com/fcm/send/abc123'])
             ->assertNoContent();

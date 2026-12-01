@@ -17,8 +17,8 @@ use Illuminate\Http\JsonResponse;
 class SyncController extends Controller
 {
     /**
-     * Apply a batch of client records. A free account (only the app API lets one through, see {@see FreeTier}) gets
-     * its new tasks limited, and the response adds `limited` and `free`.
+     * Apply a batch of client records. A free account ({@see FreeTier}) gets its new tasks limited, and the response
+     * adds `limited` and `free`.
      */
     public function push(PushRequest $request, PushTasks $pushTasks): JsonResponse
     {

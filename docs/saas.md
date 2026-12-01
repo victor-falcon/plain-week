@@ -13,10 +13,11 @@ mode: `OIDC_ENABLED` defaults to `false` when `SAAS_ENABLED=true`, so plainweek.
 
 ## Product rules
 
-- No trials, and no free accounts on the web: syncing from the browser needs a paid plan. Guests still use the
-  planner locally in the browser, exactly as on a self-hosted instance. The native apps are the exception: on the App
-  API an account without a plan syncs as a [free account](#free-accounts-on-the-app-api), with a weekly limit on new
-  tasks.
+- No trials. An account without a plan is a [free account](#free-accounts): it syncs on the web and in the native
+  apps, with a limit of 5 new tasks per week. Tasks made before signing up (a guest's tasks, the demo tasks) never
+  count. Guests still use the planner locally in the browser, exactly as on a self-hosted instance.
+- Paid features: no weekly limit, Google Calendar, the ICS feed and the MCP server. Web Push notifications are for
+  every account, free ones included.
 - Three plans, all VAT-inclusive Stripe prices referenced by lookup key:
     - **Weekly**: a Cashier subscription (type `default`) on `STRIPE_PRICE_WEEKLY` (`plainweek_weekly`).
     - **Monthly**: the same `default` subscription on `STRIPE_PRICE_MONTHLY` (`plainweek_monthly`). Optional: it is
@@ -58,15 +59,18 @@ Weekly (and waits a minute before asking again); `hasAccess()` never asks Stripe
 
 It is used by:
 
-| Where                                        | Effect without access                                                                    |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `EnsureHasAccess` on `/` and `sync/*`        | Pages redirect to `/plans`; JSON requests (sync) get `402 Payment Required`              |
-| Inertia shared props                         | `saas.enabled`, `account: { hasAccess, plan } \| null` (null for guests)                 |
-| `SyncProvider` and the sync engine           | The engine does not start; a `402` stops it, keeps local data, shows `/plans`            |
-| `EnsureHasAccess` on Google Calendar connect | Redirect to `/plans` (the page and disconnecting stay reachable)                         |
-| `EnsureHasAccess` on enabling the ICS feed   | Redirect to `/plans` (disabling stays reachable); the feed URL itself answers `402`      |
-| MCP server `tools/call` (`/mcp`)             | A tool error saying a plan is needed, with the `/plans` URL (`get_profile` works)        |
-| `/api/v1/sync/*` (no `EnsureHasAccess`)      | Syncs as a [free account](#free-accounts-on-the-app-api): new tasks limited to 50 a week |
+| Where                                        | Effect without access                                                               |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `/`, `sync/*` and `/api/v1/sync/*`           | No `EnsureHasAccess`: syncs as a [free account](#free-accounts), 5 new tasks a week |
+| Inertia shared props                         | `saas.enabled`, `account: { hasAccess, plan, free } \| null` (null for guests)      |
+| `SyncProvider` and the sync engine           | The engine does not start; a `402` stops it, keeps local data, shows `/plans`       |
+| `EnsureHasAccess` on Google Calendar connect | Redirect to `/plans` (the page and disconnecting stay reachable)                    |
+| `EnsureHasAccess` on enabling the ICS feed   | Redirect to `/plans` (disabling stays reachable); the feed URL itself answers `402` |
+| MCP server `tools/call` (`/mcp`)             | A tool error saying a plan is needed, with the `/plans` URL (`get_profile` works)   |
+| Web Push (settings, subscriptions, sending)  | Nothing: every account gets its notifications, free ones included                   |
+
+`account.free` is the [weekly count](#free-accounts) of a free account (`null` with a plan or on a self-hosted
+instance). The sync engine row describes the client as it is until it syncs free accounts too.
 
 Settings (profile, security, data) stay reachable without a plan, so an account can always export its tasks or be
 deleted; the paywall links to the export. Deleting the account (Settings › Profile or `DELETE /api/v1/me` from an app)
@@ -80,15 +84,17 @@ Billing › Customer portal › Subscriptions).
 `users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
 offer is shown once; it has no effect on access.
 
-## Free accounts on the App API
+## Free accounts
 
-The native apps (plain-week-apps) sync accounts without a plan, so a new user can plan for real before paying. The
-web keeps its paid-only flow: `/sync/*` still answers `402` to the same account. `App\Billing\FreeTier`:
+The web and the native apps (plain-week-apps) sync accounts without a plan, so a new user can plan for real before
+paying. After signing up or logging in, a free account lands on the planner (Fortify's `home`, `/`); `/plans` stays
+reachable for it. `App\Billing\FreeTier`:
 
 - **Who.** SaaS mode on and `hasAccess()` false. Never with SaaS mode off (self-hosted accounts have no limit), and an
   account with a plan never sees any of this.
-- **Where.** `/api/v1/sync/push` and `/api/v1/sync/pull` (no `EnsureHasAccess` there). Pull is never limited.
-- **The limit.** At most 50 new tasks per ISO week (`saas.free_weekly_task_limit`): Monday 00:00 to the next Monday
+- **Where.** `/sync/push` and `/sync/pull` (the web) and `/api/v1/sync/push` and `/api/v1/sync/pull` (the apps), the
+  same `SyncController`; none has `EnsureHasAccess`. Pull is never limited.
+- **The limit.** At most 5 new tasks per ISO week (`saas.free_weekly_task_limit`): Monday 00:00 to the next Monday
   00:00 in the user's time zone (`User::timezoneOrDefault()`, from the app's `X-Timezone` header).
 - **What counts.** A row that becomes a task the user created (`Task::startsCounting()`): it was never counted
   before, it is live (`deleted_at` null) and standalone (`series_id` null). So:
@@ -100,13 +106,14 @@ web keeps its paid-only flow: `/sync/*` still answers `402` to the same account.
       limit cannot be dodged by setting `series_id` (the app pushes a series before its exceptions);
     - a new id that arrives already deleted (created and deleted offline) does not count, but bringing it back to life
       later does;
-    - edits, completions, moves, deletes and label names never count, and deleting a task does not give its slot back.
+    - edits, completions, moves, deletes and label names never count, and deleting a task does not give its slot back;
+    - a row made **before the account existed** never counts (see [Tasks made before signing up](#tasks-made-before-signing-up)).
 - **How it is counted.** `tasks.counted_at` holds the server time at which the row first started counting; it is set
   on every write path (the sync, server-side changes; an exception row counted as above is stamped by the push), so tasks created while the account had a plan count in the week
   they were made, and editing them later never counts. It is never sent to clients. Rows that existed before it got
   their `created_at` (exceptions stay `null`). The weekly count is the user's rows with `counted_at` in the week.
 - **Over the limit.** The push keeps its batch semantics: everything else in the batch is applied, and each record that
-  would create a task past the 50th is not stored and is listed in `limited` (in request order). The count is taken in
+  would create a task past the 5th is not stored and is listed in `limited` (in request order). The count is taken in
   the push's transaction, after the version lock, so two devices pushing at once cannot both take the last slot. The
   app keeps those records pending (the draft on its limit sheet) and pushes them again after a purchase, or the next
   week.
@@ -119,8 +126,8 @@ A free account's push response adds two keys (paid and self-hosted responses are
     "rejected": [],
     "limited": ["0199e7a4-6c1e-7a0b-9f3e-2d4c5b6a7e8f"],
     "free": {
-        "weeklyLimit": 50,
-        "createdThisWeek": 50,
+        "weeklyLimit": 5,
+        "createdThisWeek": 5,
         "resetsAt": "2026-12-07T00:00:00Z"
     },
     "cursor": 42
@@ -128,16 +135,35 @@ A free account's push response adds two keys (paid and self-hosted responses are
 ```
 
 `limited` is the `free_limit` error: the app maps a non-empty list to its limit sheet. `free` is the same object
-`GET /api/v1/me` returns as `account.free` (`null` for an account with a plan or on a self-hosted instance):
+`GET /api/v1/me` returns as `account.free`, and the web gets as the shared `account.free` prop (`null` for an account
+with a plan or on a self-hosted instance):
 `weeklyLimit`, `createdThisWeek` (after the push) and `resetsAt`, when the week starts over (UTC).
 
 It limits creating, not storing: a series is one task however many weeks it repeats, and editing an existing task
 never counts. Tasks pushed after being made offline count in the week they reach the server.
 
-Not counted by the server: the apps' "demo tasks and tasks made before signing up do not count" rule. The server cannot
-tell those from new tasks without trusting the client's `created_at`, so a first push after signing up counts every
-new task in it. Google Calendar is not fed by a free account's pushes (a calendar connected while it had a plan stays
-as it was).
+Google Calendar is not fed by a free account's pushes (a calendar connected while it had a plan stays as it was).
+
+### Tasks made before signing up
+
+A guest plans locally, then signs up: the first sync pushes everything the guest made (and the demo tasks the guest
+kept). Those never count. `PushTasks` compares the record's client `created_at` with the account's `users.created_at`:
+a row never counted whose `created_at` is earlier is stored with `counted_at` set to the Unix epoch
+(`Task::markNeverCounted()`), outside every week. So it is never limited (also past the week's 5th task), and
+`Task::startsCounting()` stays false for good: editing, completing, deleting or bringing it back never counts it. It
+applies to every push (web and app API, with or without a plan), so a guest's tasks never count later either, if a
+plan lapses in the same week. No migration: `counted_at` already existed.
+
+Accepted risk: it trusts the client's `created_at`. A custom client could backdate new tasks to dodge the limit; the
+official clients set it when the task is made. The limit is a nudge to upgrade, not a security boundary, so the
+simpler rule wins. Two consequences of comparing a device's clock with the server's, also accepted:
+
+- A device whose clock runs behind exempts the tasks it makes in that gap right after signing up; one that runs ahead
+  counts a guest's tasks made in that gap before. Those over the limit are `limited`, not lost: the client keeps them
+  pending.
+- The rule is about the account's age, not about the first sync: a guest's tasks made on another device before the
+  account existed never count whenever they arrive, while a guest session started after it (a new browser, after
+  logging out) counts like any new task.
 
 ## Routes
 
@@ -314,7 +340,7 @@ report the end of the paid period), until a notification puts it on hold, or at 
 
 `User::storePlan()` is the plan of the store purchases that give access now (lifetime first, then the subscription that
 runs longest); `hasAccess()` and `plan()` include it as described in [Entitlement](#entitlement). With it the
-[free tier](#free-accounts-on-the-app-api) stops applying. On the web the account syncs, and Checkout refuses what
+[free tier](#free-accounts) stops applying. On the web the account syncs, and Checkout refuses what
 it already has: a second subscription (`409` / "You already have this plan.") and, after a Play lifetime, lifetime.
 A Play subscriber may still buy lifetime on the web; the Play subscription then keeps renewing until cancelled in
 Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and manual grants only.

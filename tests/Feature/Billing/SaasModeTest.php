@@ -50,12 +50,24 @@ describe('SaaS mode on', function () {
             ->assertInertia(fn (Assert $page) => $page->where('saas.enabled', true)->where('account', null));
     });
 
-    test('an account without a plan is sent to the paywall and cannot sync', function () {
+    test('an account without a plan opens the planner and syncs as a free account', function () {
         $this->actingAs(User::factory()->create());
 
-        $this->get('/')->assertRedirect(route('billing.plans'));
-        push([wireTask()])->assertStatus(402);
-        $this->getJson(route('sync.pull'))->assertStatus(402);
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('account.hasAccess', false)
+                ->where('account.plan', null)
+                ->where('account.free.weeklyLimit', 5)
+                ->where('account.free.createdThisWeek', 0));
+        push([wireTask()])->assertOk()->assertJsonPath('free.weeklyLimit', 5);
+        $this->getJson(route('sync.pull'))->assertOk();
+    });
+
+    test('an account without a plan can still open the paywall', function () {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('billing.plans'))->assertOk();
     });
 
     test('the paywall shows the plans with the launch discount', function () {
@@ -106,8 +118,11 @@ describe('SaaS mode on', function () {
 
         $this->get('/')
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('account.hasAccess', true)->where('account.plan', 'lifetime'));
-        push([wireTask()])->assertOk();
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('account.hasAccess', true)
+                ->where('account.plan', 'lifetime')
+                ->where('account.free', null));
+        push([wireTask()])->assertOk()->assertJsonMissingPath('free');
     });
 
     test('a weekly subscriber syncs, also during the paid period after cancelling', function (?string $endsAt) {
@@ -120,10 +135,10 @@ describe('SaaS mode on', function () {
         'cancelled, on grace period' => ['+3 days'],
     ]);
 
-    test('an ended or unpaid subscription gives no access', function (string $status, ?string $endsAt) {
+    test('an ended or unpaid subscription leaves a free account', function (string $status, ?string $endsAt) {
         $this->actingAs(weeklySubscriber($status, $endsAt === null ? null : now()->modify($endsAt)));
 
-        push([wireTask()])->assertStatus(402);
+        push([wireTask()])->assertOk()->assertJsonPath('limited', [])->assertJsonPath('free.weeklyLimit', 5);
     })->with([
         'ended' => ['canceled', '-1 day'],
         'incomplete' => ['incomplete', null],

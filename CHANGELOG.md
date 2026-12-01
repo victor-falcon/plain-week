@@ -24,10 +24,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   offer it only once that price exists in Stripe, so nothing changes until it is created. `account.plan` (web and
   `GET /api/v1/me`) can now be `monthly`.
 - **Free accounts on the App API (SaaS mode).** The native apps can sync an account without a plan: `/api/v1/sync/*`
-  no longer answers `402`. A free account may create up to 50 new tasks per ISO week (Monday to Sunday in its time
+  no longer answers `402`. A free account may create up to 5 new tasks per ISO week (Monday to Sunday in its time
   zone; a new series counts as one task, exception rows and tombstones do not); new tasks over the limit are listed in
   the push response's `limited` and not stored, while edits, completions and deletes always pass. `GET /api/v1/me`
-  gains `account.free: { weeklyLimit, createdThisWeek, resetsAt }`. The web sync stays paid-only.
+  gains `account.free: { weeklyLimit, createdThisWeek, resetsAt }`.
+- **Free accounts on the web (SaaS mode).** An account without a plan opens the planner and syncs on the web like in
+  the apps: `/` no longer redirects to `/plans` and `/sync/*` no longer answers `402`; new tasks are limited to 5 per
+  ISO week. Tasks made before signing up (a guest's tasks pushed by the first sync) never count, on the web and in the
+  apps. The shared `account` prop gains `free: { weeklyLimit, createdThisWeek, resetsAt }`. Google Calendar, the ICS
+  feed and the MCP server stay paid.
+- **Web Push for every account (SaaS mode).** Free accounts can open Settings › Notifications, subscribe a browser and
+  get their reminders.
 - **Google Play purchases (SaaS mode).** The Android app reports a purchase to `POST /api/v1/billing/google-play`; the
   server verifies it with the Google Play Developer API (a service account: `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` or
   `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH`, `GOOGLE_PLAY_PACKAGE_NAME`), acknowledges it and stores it in the new
