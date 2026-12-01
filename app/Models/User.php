@@ -40,6 +40,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $stripe_id
  * @property Carbon|null $lifetime_purchased_at
  * @property string|null $lifetime_payment_id
+ * @property Carbon|null $lifetime_offer_seen_at
  * @property string|null $timezone
  * @property string $notification_morning_time
  * @property ReferralSource|null $referral_source
@@ -77,6 +78,7 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
             'lifetime_purchased_at' => 'datetime',
+            'lifetime_offer_seen_at' => 'datetime',
             'welcomed_at' => 'datetime',
             'referral_source' => ReferralSource::class,
         ];
