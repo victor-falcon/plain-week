@@ -532,6 +532,15 @@ describe('A plan picked on the landing card', () => {
         );
     });
 
+    it('waits while a task link is open', () => {
+        props.account = { hasAccess: false, plan: null };
+        setUrl('http://localhost:3000/?task=abc');
+        renderPlanner();
+        setUrl('http://localhost:3000/');
+
+        expect(visit).not.toHaveBeenCalled();
+    });
+
     it('is forgotten by an account that already has a plan', () => {
         props.account = { hasAccess: true, plan: 'monthly' };
         renderPlanner();

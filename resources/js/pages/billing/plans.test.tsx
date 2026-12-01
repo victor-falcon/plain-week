@@ -163,6 +163,13 @@ describe('Plans', () => {
         expect(screen.queryByText('Choose how to continue.')).not.toBeNull();
     });
 
+    it('leaves the description out while the local count loads', () => {
+        savedTasks = undefined;
+        render(<Plans plans={offers} processing={false} />);
+
+        expect(screen.queryByText(/Choose how to continue/)).toBeNull();
+    });
+
     it('continues free to the planner', () => {
         render(<Plans plans={offers} processing={false} />);
 

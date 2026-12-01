@@ -166,6 +166,24 @@ describe('LandingCard pricing', () => {
         );
     });
 
+    it('keeps a place for Monthly while the prices load', () => {
+        offers = null;
+
+        render(<LandingCard />);
+
+        const cards = [
+            ...document.querySelectorAll<HTMLElement>(
+                '[data-test^="landing-plan-"]',
+            ),
+        ].map((card) => card.dataset.test);
+
+        expect(cards).toEqual([
+            'landing-plan-monthly',
+            'landing-plan-weekly',
+            'landing-plan-lifetime',
+        ]);
+    });
+
     it('recommends Weekly on its own row until Monthly has a price', () => {
         offers = launchOffers;
 

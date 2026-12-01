@@ -391,8 +391,8 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
     const lifetimeCode = code?.plan === 'lifetime' ? code : undefined;
     // The code replaces the launch discount, so it is compared to the regular price.
     const lifetimeWithoutCode = lifetime?.regularPrice ?? lifetime?.price;
-    // Known to have no monthly price (not just still loading).
-    const noMonthly = !loading && !monthly;
+    // Weekly leads (highlighted, its own row) once Monthly is known to have no price.
+    const weeklyLeads = !loading && !monthly;
 
     return (
         <section className="flex flex-col gap-4 pt-2">
@@ -403,14 +403,18 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                 </p>
             </div>
             <div className="grid gap-4 pt-1 sm:grid-cols-2 sm:gap-3">
-                {/* Only once its price exists in Stripe; Weekly then takes the full row. */}
-                {monthly && (
+                {/* Only once its price exists in Stripe (a skeleton while loading); Weekly then takes the full row. */}
+                {(loading || monthly) && (
                     <PlanCard
                         plan="monthly"
                         name={t('billing.monthly')}
-                        price={monthlyCode?.price ?? monthly.price}
+                        price={
+                            loading
+                                ? null
+                                : (monthlyCode?.price ?? monthly?.price)
+                        }
                         priceNote={
-                            monthlyCode ? (
+                            monthlyCode && monthly ? (
                                 <StruckPrice
                                     label={t('billing.withoutTheCode')}
                                     price={monthly.price}
@@ -451,8 +455,8 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                     note={t('billing.weeklyNote')}
                     action={t('landing.chooseWeekly')}
                     featured={weeklyCode}
-                    emphasis={noMonthly ? 'highlighted' : 'regular'}
-                    className={noMonthly ? 'sm:col-span-2' : undefined}
+                    emphasis={weeklyLeads ? 'highlighted' : 'regular'}
+                    className={weeklyLeads ? 'sm:col-span-2' : undefined}
                 />
                 <PlanCard
                     plan="lifetime"

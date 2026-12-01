@@ -167,7 +167,9 @@ function renewalNote(plan: Plan): string {
 function initialPlan(plans: Offers): Plan {
     const chosen = chosenPlan();
 
-    if (chosen && (chosen !== 'monthly' || plans.monthly)) {
+    const offered = chosen === 'monthly' ? Boolean(plans.monthly) : true;
+
+    if (chosen && offered) {
         return chosen;
     }
 
@@ -183,9 +185,11 @@ function initialPlan(plans: Offers): Plan {
  */
 export default function Plans({ plans, processing }: Props) {
     const { lifetime, weekly, monthly, featured } = plans;
-    const [plan, setPlan] = useState<Plan>(() => initialPlan(plans));
     // Read once: the plan picked on the landing card is forgotten on opening.
-    const [showLifetime] = useState(() => plan === 'lifetime');
+    const [initial] = useState(() => initialPlan(plans));
+    const [plan, setPlan] = useState<Plan>(initial);
+    // Stays offered after switching away from it, until the page is left.
+    const showLifetime = initial === 'lifetime';
     const { start, pending } = useCheckout();
     const planPrice = (plan === 'monthly' ? monthly : plans[plan])?.price;
     const promotion = usePromotionCode();
@@ -245,9 +249,14 @@ export default function Plans({ plans, processing }: Props) {
             <FloatingCard
                 title={t('billing.plansTitle')}
                 description={
-                    savedTasks
-                        ? t('billing.plansDescription', { count: savedTasks })
-                        : t('billing.plansDescriptionEmpty')
+                    // Nothing while the first local read is in progress, so the count never flashes in.
+                    savedTasks === undefined
+                        ? undefined
+                        : savedTasks > 0
+                          ? t('billing.plansDescription', {
+                                count: savedTasks,
+                            })
+                          : t('billing.plansDescriptionEmpty')
                 }
                 // Start on the chosen plan, not on "Log out".
                 onOpenAutoFocus={(event) => {

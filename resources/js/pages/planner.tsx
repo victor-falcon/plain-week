@@ -21,10 +21,29 @@ import { plans } from '@/routes/billing';
  * then the one-time MCP announcement (signed in, MCP on), then the "Install
  * the mobile app" card (a desktop's first visit). A card that loses its turn
  * waits for the next load, and none opens over a task from a `?task=` link.
- * Before any of them: a plan the guest picked on the landing card opens the
- * plan choice once they have an account without a paid plan (signing up
- * lands on the planner, free).
+ * A plan picked on the landing card may open the plan choice first
+ * (`useResumeChosenPlan`).
  */
+/**
+ * A plan the guest picked on the landing card: once they have an account
+ * without a paid plan (signing up lands on the planner, free), opens the plan
+ * choice on it; the plan choice then forgets it. An account that already has
+ * a plan just forgets it. Not over a task from a `?task=` link.
+ */
+function useResumeChosenPlan(signedIn: boolean, hasAccess: boolean) {
+    useEffect(() => {
+        if (!signedIn || chosenPlan() === null) {
+            return;
+        }
+
+        if (hasAccess) {
+            forgetChosenPlan();
+        } else if (!new URLSearchParams(window.location.search).has('task')) {
+            router.visit(plans());
+        }
+    }, [signedIn, hasAccess]);
+}
+
 export default function Planner() {
     const { auth, saas, mcp, account } = usePage().props;
     const dismissed = useSyncExternalStore(
@@ -35,6 +54,7 @@ export default function Planner() {
     const signedIn = Boolean(auth.user);
     const mcpEnabled = mcp?.enabled ?? false;
     const showLanding = (saas?.enabled ?? false) && !signedIn && !dismissed;
+    // No account prop (self-hosted, guests): nothing to pay for.
     const hasAccess = account?.hasAccess ?? true;
 
     useEffect(() => {
@@ -50,17 +70,6 @@ export default function Planner() {
             'task',
         );
 
-        if (signedIn && chosenPlan() !== null) {
-            if (hasAccess) {
-                forgetChosenPlan();
-            } else {
-                // The plan choice preselects it, then forgets it.
-                router.visit(plans());
-
-                return;
-            }
-        }
-
         if (opensTask) {
             return;
         }
@@ -74,7 +83,9 @@ export default function Planner() {
         if (isDesktopBrowser() && isReachableFromPhone()) {
             installAppStore.openOnce();
         }
-    }, [showLanding, signedIn, mcpEnabled, hasAccess]);
+    }, [showLanding, signedIn, mcpEnabled]);
+
+    useResumeChosenPlan(signedIn, hasAccess);
 
     return (
         <>
