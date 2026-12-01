@@ -1,7 +1,8 @@
-import { db } from '@/lib/db/database';
+import { db, ownerOf } from '@/lib/db/database';
 import { createTask } from '@/lib/db/tasks';
 import type { FreeDraft, FreeSummary, MetaEntry } from '@/lib/db/types';
 import {
+    asFreeSummary,
     countsAsNew,
     latestSummary,
     remainingNewTasks,
@@ -45,13 +46,14 @@ export async function estimateFreeTier(
     accountCreatedAt: string,
     now: Date = new Date(),
 ): Promise<FreeEstimate | null> {
-    const stored = await db.meta.get('free_summary');
-    const summary = latestSummary(
-        free,
-        stored?.value as FreeSummary | undefined,
-    );
+    if (free === null) {
+        return null;
+    }
 
-    if (free === null || summary === null) {
+    const stored = await db.meta.get('free_summary');
+    const summary = latestSummary(free, asFreeSummary(stored?.value));
+
+    if (summary === null) {
         return null;
     }
 
@@ -79,11 +81,13 @@ export async function estimateFreeTier(
 }
 
 /**
- * Whether the account may create one more task. When it may not, `draft` is
- * kept (created once the account has a plan) and the limit sheet opens.
- * Always true for guests, self-hosted instances and accounts with a plan.
+ * Whether the account may create one more task. When it may not, the limit
+ * sheet opens and `draft`, if given (a typed task), is kept and created once
+ * the account has a plan. Always true for guests, self-hosted instances and
+ * accounts with a plan. The server stays the enforcer: two tasks made at
+ * once may both pass here, and the second is then `limited` by the push.
  */
-export async function allowsNewTask(draft: FreeDraft): Promise<boolean> {
+export async function allowsNewTask(draft: FreeDraft | null): Promise<boolean> {
     if (account === null) {
         return true;
     }
@@ -94,8 +98,14 @@ export async function allowsNewTask(draft: FreeDraft): Promise<boolean> {
         return true;
     }
 
-    await saveDraft(draft);
-    limitSheetStore.open({ draft: draft.text, summary: estimate.summary });
+    if (draft !== null) {
+        await saveDraft(draft);
+    }
+
+    limitSheetStore.open({
+        kept: draft && { text: draft.text, how: 'draft' },
+        summary: estimate.summary,
+    });
 
     return false;
 }
@@ -109,38 +119,101 @@ function draftsOf(entry: MetaEntry | undefined): FreeDraft[] {
         : [];
 }
 
-/** Keeps a task the limit refused, until the account gets a plan. */
+function sameDraft(a: FreeDraft, b: FreeDraft): boolean {
+    return a.text === b.text && a.date === b.date && a.time === b.time;
+}
+
+/**
+ * Keeps a task the limit refused, until the account gets a plan or the limit
+ * comes back. Typing the same task again keeps it once.
+ */
 export async function saveDraft(draft: FreeDraft): Promise<void> {
     await db.transaction('rw', db.meta, async () => {
         const drafts = draftsOf(await db.meta.get('free_drafts'));
 
-        await db.meta.put({ key: 'free_drafts', value: [...drafts, draft] });
+        if (!drafts.some((kept) => sameDraft(kept, draft))) {
+            await db.meta.put({
+                key: 'free_drafts',
+                value: [...drafts, draft],
+            });
+        }
+    });
+}
+
+/** How many drafts are kept (logout warns before discarding them). */
+export async function draftCount(): Promise<number> {
+    return draftsOf(await db.meta.get('free_drafts')).length;
+}
+
+/**
+ * The kept drafts become tasks: all of them once the account has a plan
+ * (`limit` undefined), or as many as the free limit has room for again
+ * (`limit`, the estimate's `remaining`). One transaction (all or none), and
+ * only when the local data is this user's: a previous user's drafts are
+ * wiped by the engine's claim, never created here. Resolves with how many
+ * were created.
+ */
+export function createDrafts(
+    userId: string | number,
+    limit?: number,
+): Promise<number> {
+    return db.transaction('rw', db.tasks, db.outbox, db.meta, async () => {
+        const [owner, entry] = await db.meta.bulkGet([
+            'user_id',
+            'free_drafts',
+        ]);
+        const drafts = draftsOf(entry);
+
+        if (
+            drafts.length === 0 ||
+            owner === undefined ||
+            ownerOf(owner) !== String(userId)
+        ) {
+            return 0;
+        }
+
+        const due = drafts.slice(0, limit ?? drafts.length);
+        const left = drafts.slice(due.length);
+
+        for (const draft of due) {
+            await createTask(draft);
+        }
+
+        if (left.length === 0) {
+            await db.meta.delete('free_drafts');
+        } else {
+            await db.meta.put({ key: 'free_drafts', value: left });
+        }
+
+        return due.length;
     });
 }
 
 /**
- * The account has a plan: the kept drafts become tasks. Resolves with how
- * many were created.
+ * A free account: creates the drafts the limit has room for again (the week
+ * started over, or new tasks not pushed yet were deleted).
  */
-export async function createDrafts(): Promise<number> {
-    const drafts = await db.transaction('rw', db.meta, async () => {
-        const kept = draftsOf(await db.meta.get('free_drafts'));
-
-        await db.meta.delete('free_drafts');
-
-        return kept;
-    });
-
-    for (const draft of drafts) {
-        await createTask(draft);
+export async function createDraftsWithinLimit(
+    userId: string | number,
+): Promise<number> {
+    if (account === null || (await draftCount()) === 0) {
+        return 0;
     }
 
-    return drafts.length;
+    const estimate = await estimateFreeTier(account.free, account.createdAt);
+
+    return estimate !== null && estimate.remaining > 0
+        ? createDrafts(userId, estimate.remaining)
+        : 0;
 }
 
 export type LimitSheetState = {
-    /** The text of the task kept as a draft, or null. */
-    draft: string | null;
+    /**
+     * The task the sheet is about: kept as a draft (`draft`), or made on this
+     * device and held back from sync by the server's limit (`held`). Null
+     * when nothing was kept (Duplicate).
+     */
+    kept: { text: string; how: 'draft' | 'held' } | null;
     summary: FreeSummary;
 };
 
@@ -182,7 +255,7 @@ export async function openForLimited(ids: string[]): Promise<void> {
 
     if (estimate !== null) {
         limitSheetStore.open({
-            draft: task?.text ?? null,
+            kept: task ? { text: task.text, how: 'held' } : null,
             summary: estimate.summary,
         });
     }

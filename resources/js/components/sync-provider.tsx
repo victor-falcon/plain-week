@@ -1,7 +1,11 @@
 import { usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { createDrafts, setFreeAccount } from '@/lib/billing/free-limit';
+import {
+    createDrafts,
+    createDraftsWithinLimit,
+    setFreeAccount,
+} from '@/lib/billing/free-limit';
 import { forgetEndedSession, syncEngine } from '@/lib/sync';
 
 /**
@@ -10,7 +14,8 @@ import { forgetEndedSession, syncEngine } from '@/lib/sync';
  * (`forgetEndedSession`). In SaaS mode an account without a plan syncs as a
  * free account (a weekly limit on new tasks, see `lib/billing/free-limit.ts`);
  * once it has a plan, the tasks held back over the limit are pushed and the
- * limit sheet's drafts created. Mount it once at the planner root.
+ * limit sheet's drafts created (a free account gets them back as the limit
+ * has room again). Mount it once at the planner root.
  */
 export function SyncProvider({ children }: { children: ReactNode }) {
     const { auth, account } = usePage().props;
@@ -40,18 +45,24 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         return () => syncEngine.stop();
     }, [userId]);
 
+    // The limit sheet's drafts: all of them once the account has a plan (and
+    // the tasks held back over the limit are pushed), or as many as the free
+    // limit has room for again.
     useEffect(() => {
-        if (!hasAccess) {
+        if (userId === null) {
             return;
         }
 
-        syncEngine.releaseLimited().catch((error: unknown) => {
-            console.warn('Could not release the limited tasks.', error);
-        });
-        createDrafts().catch((error: unknown) => {
+        const failed = (error: unknown) =>
             console.warn('Could not create the kept drafts.', error);
-        });
-    }, [hasAccess]);
+
+        if (hasAccess) {
+            syncEngine.releaseLimited().catch(failed);
+            createDrafts(userId).catch(failed);
+        } else {
+            createDraftsWithinLimit(userId).catch(failed);
+        }
+    }, [userId, hasAccess, free]);
 
     return children;
 }

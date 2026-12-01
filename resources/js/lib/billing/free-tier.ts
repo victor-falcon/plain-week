@@ -43,6 +43,25 @@ export function latestSummary(
     return latest;
 }
 
+/** A stored summary (`meta.free_summary`), or null when it has not that shape. */
+export function asFreeSummary(value: unknown): FreeSummary | null {
+    if (typeof value !== 'object' || value === null) {
+        return null;
+    }
+
+    const { weeklyLimit, createdThisWeek, resetsAt } = value as Record<
+        string,
+        unknown
+    >;
+
+    return typeof weeklyLimit === 'number' &&
+        typeof createdThisWeek === 'number' &&
+        typeof resetsAt === 'string' &&
+        !Number.isNaN(Date.parse(resetsAt))
+        ? { weeklyLimit, createdThisWeek, resetsAt }
+        : null;
+}
+
 /** Whether the summary's week is over (its `resetsAt` has passed). */
 export function isWeekOver(summary: FreeSummary, now: Date): boolean {
     return Date.parse(summary.resetsAt) <= now.getTime();

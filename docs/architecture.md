@@ -464,13 +464,15 @@ too, and never waits on the network for it. Same rule as the native apps (their 
   count. `remaining = weeklyLimit − that`, never below 0.
 - **Where it is checked.** `allowsNewTask(draft)` runs before the planner creates a task: the new-task row (typing,
   smart input) and Duplicate. With room, or for guests, self-hosted instances and accounts with a plan, it resolves
-  true at once. At the limit it keeps the task as a draft (`meta.free_drafts`) and opens the
-  [limit sheet](./style.md#limit-sheet). Other writes that make a row on the server's count ("this and all future" from
-  a later occurrence, an occurrence's repeat changed) are not stopped: the server answers `limited` and the engine
-  holds them back (see [Sync contract](#sync-contract)).
-- **After a plan.** `SyncProvider` sees `account.hasAccess` true: it releases the held-back rows
-  (`syncEngine.releaseLimited()`) and creates the drafts as tasks (`createDrafts()`), so the task typed on the sheet
-  appears once Checkout brings the user back to the planner.
+  true. At the limit it opens the [limit sheet](./style.md#limit-sheet); a typed task is kept as a draft
+  (`meta.free_drafts`, the same text, date and time once), a duplicate is simply not made (the original stays). Two
+  tasks made at once may both pass: the server's `limited` catches the second. Other writes that make a row on the
+  server's count ("this and all future" from a later occurrence, an occurrence's repeat changed, an import) are not
+  stopped: the server answers `limited` and the engine holds them back (see [Client sync engine](#client-sync-engine)).
+- **Drafts.** `SyncProvider` creates them as tasks (`createDrafts`, one transaction, only for the user that owns the
+  local data): all of them once `account.hasAccess` is true, after releasing the held-back rows
+  (`syncEngine.releaseLimited()`); for a free account, as many as the estimate has room for again (a new week). Logout
+  counts them with the unsynced changes before discarding.
 - `new_record` is set by the repository's `write` when the row did not exist on the device, kept across later
   revisions, and dropped when a push clears the entry (or kept off an entry that changed in flight).
 

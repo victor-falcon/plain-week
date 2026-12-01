@@ -54,8 +54,14 @@ export const billing = {
     'billing.limitTitle': "You've reached {limit} tasks this week",
     /** `{text}` is the task kept as a draft; `{date}` the day the limit starts over ("Monday, December 7"). */
     'billing.limitDraft':
-        'We saved «{text}» as a draft; it is added when you choose a plan. The free limit comes back on {date}.',
+        'We saved «{text}» as a draft; it is added when you choose a plan or when the free limit comes back on {date}.',
+    /** A task made on this device that the server refused over the limit: it stays here and syncs later. */
+    'billing.limitHeld':
+        '«{text}» stays on this device and syncs when you choose a plan or when the free limit comes back on {date}.',
     'billing.limitResets': 'The free limit comes back on {date}.',
+    'billing.limitPlansUnavailable':
+        'The plans could not be loaded. Check your connection.',
+    'billing.seePlans': 'See the plans',
     'billing.limitCompleted': {
         one: 'task completed this week',
         other: 'tasks completed this week',

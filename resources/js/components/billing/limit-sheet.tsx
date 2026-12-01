@@ -1,4 +1,4 @@
-import { usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, useSyncExternalStore } from 'react';
 import type { Offers } from '@/components/billing/offers';
@@ -22,6 +22,7 @@ import { monthlySavingPercent } from '@/lib/billing/free-tier';
 import { db } from '@/lib/db/database';
 import { intlLocale, t } from '@/lib/i18n';
 import { startOfWeek } from '@/lib/planner/week';
+import { plans } from '@/routes/billing';
 import type { Plan } from '@/types';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -166,9 +167,14 @@ function LimitSheetContent({ state }: { state: LimitSheetState }) {
                     })}
                 </DialogTitle>
                 <DialogDescription>
-                    {state.draft === null
+                    {state.kept === null
                         ? t('billing.limitResets', { date })
-                        : t('billing.limitDraft', { text: state.draft, date })}
+                        : t(
+                              state.kept.how === 'draft'
+                                  ? 'billing.limitDraft'
+                                  : 'billing.limitHeld',
+                              { text: state.kept.text, date },
+                          )}
                 </DialogDescription>
             </DialogHeader>
 
@@ -182,6 +188,12 @@ function LimitSheetContent({ state }: { state: LimitSheetState }) {
                     label={t('billing.limitWeeks', { count: weeks })}
                 />
             </div>
+
+            {offers === 'unavailable' && (
+                <p className="text-sm text-muted-foreground">
+                    {t('billing.limitPlansUnavailable')}
+                </p>
+            )}
 
             {choices.length > 0 && (
                 <RadioGroup
@@ -197,6 +209,11 @@ function LimitSheetContent({ state }: { state: LimitSheetState }) {
             )}
 
             <DialogFooter className="flex-col gap-2 sm:flex-col">
+                {offers === 'unavailable' && (
+                    <Button size="lg" asChild>
+                        <Link href={plans()}>{t('billing.seePlans')}</Link>
+                    </Button>
+                )}
                 {choice && (
                     <Button
                         size="lg"
@@ -224,7 +241,8 @@ function LimitSheetContent({ state }: { state: LimitSheetState }) {
 /**
  * The limit sheet (SaaS mode, a free account): opened when a new task would
  * go over the weekly limit (`allowsNewTask`) or a push was refused over it.
- * Says the task was kept as a draft and when the limit starts over, what the
+ * Says the task was kept (as a draft, or held back from sync) and when the
+ * limit starts over, what the
  * user achieved this week, and offers the three plans (Monthly first and
  * preselected); "Not now" and the close button keep the draft.
  */

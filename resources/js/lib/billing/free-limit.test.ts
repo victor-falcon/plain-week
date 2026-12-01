@@ -5,8 +5,10 @@ import type { FreeDraft, FreeSummary } from '@/lib/db/types';
 import {
     allowsNewTask,
     createDrafts,
+    createDraftsWithinLimit,
     estimateFreeTier,
     limitSheetStore,
+    saveDraft,
     setFreeAccount,
 } from './free-limit';
 
@@ -102,7 +104,7 @@ describe('allowsNewTask', () => {
 
         expect(await allowsNewTask(draft)).toBe(false);
         expect(limitSheetStore.get()).toEqual({
-            draft: 'Buy tickets',
+            kept: { text: 'Buy tickets', how: 'draft' },
             summary: summary(4),
         });
         expect((await db.meta.get('free_drafts'))?.value).toEqual([draft]);
@@ -111,14 +113,50 @@ describe('allowsNewTask', () => {
 
 describe('createDrafts', () => {
     it('creates the kept drafts once, as tasks', async () => {
+        await db.meta.put({ key: 'user_id', value: '7' });
         await db.meta.put({ key: 'free_drafts', value: [draft] });
 
-        expect(await createDrafts()).toBe(1);
-        expect(await createDrafts()).toBe(0);
+        expect(await createDrafts(7)).toBe(1);
+        expect(await createDrafts(7)).toBe(0);
 
         const tasks = await db.tasks.toArray();
 
         expect(tasks.map((task) => task.text)).toEqual(['Buy tickets']);
+        expect(await db.meta.get('free_drafts')).toBeUndefined();
+    });
+
+    it("never creates another user's drafts", async () => {
+        await db.meta.put({ key: 'user_id', value: '8' });
+        await db.meta.put({ key: 'free_drafts', value: [draft] });
+
+        expect(await createDrafts(7)).toBe(0);
+        expect(await db.tasks.count()).toBe(0);
+    });
+
+    it('creates as many as the free limit has room for again', async () => {
+        const other = { ...draft, text: 'Call the bank' };
+
+        await db.meta.put({ key: 'user_id', value: '7' });
+        await db.meta.put({ key: 'free_drafts', value: [draft, other] });
+        setFreeAccount({ free: summary(4), createdAt: accountCreatedAt });
+
+        expect(await createDraftsWithinLimit(7)).toBe(1);
+        expect((await db.meta.get('free_drafts'))?.value).toEqual([other]);
+        expect(await createDraftsWithinLimit(7)).toBe(0);
+    });
+
+    it('keeps the same typed task once', async () => {
+        await saveDraft(draft);
+        await saveDraft({ ...draft });
+
+        expect((await db.meta.get('free_drafts'))?.value).toEqual([draft]);
+    });
+
+    it('opens the sheet without keeping anything for a duplicate', async () => {
+        setFreeAccount({ free: summary(5), createdAt: accountCreatedAt });
+
+        expect(await allowsNewTask(null)).toBe(false);
+        expect(limitSheetStore.get()?.kept).toBeNull();
         expect(await db.meta.get('free_drafts')).toBeUndefined();
     });
 });

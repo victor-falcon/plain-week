@@ -1,4 +1,4 @@
-import { openForLimited } from '@/lib/billing/free-limit';
+import { draftCount, openForLimited } from '@/lib/billing/free-limit';
 import { db, ownerOf, wipeLocalDatabase } from '@/lib/db/database';
 import { SyncEngine, claimDatabaseFor } from './engine';
 import { withSyncLock } from './lock';
@@ -211,7 +211,8 @@ export async function logOut({
     syncEngine.start(userId);
     await settleWithin(syncEngine.sync({ force: true }), LOGOUT_SYNC_WAIT_MS);
 
-    const pending = await syncEngine.pendingCount();
+    // The limit sheet's drafts are lost with the local data too.
+    const pending = (await syncEngine.pendingCount()) + (await draftCount());
 
     if (pending > 0 && !confirmDiscard(pending)) {
         if (!wasStarted) {

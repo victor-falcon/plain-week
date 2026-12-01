@@ -6,17 +6,11 @@ import {
     wipeLocalDatabase,
 } from '@/lib/db/database';
 import type { PlainWeekDatabase } from '@/lib/db/database';
-import { isWeekOver } from '@/lib/billing/free-tier';
+import { asFreeSummary, isWeekOver } from '@/lib/billing/free-tier';
 import { compareTimestamps } from '@/lib/db/dates';
 import { purgeDemoTasks } from '@/lib/db/demo';
 import { isLabelColor, normalizeLabelName } from '@/lib/db/labels';
-import type {
-    FreeSummary,
-    MetaEntry,
-    OutboxEntry,
-    Task,
-    TaskLabel,
-} from '@/lib/db/types';
+import type { MetaEntry, OutboxEntry, Task, TaskLabel } from '@/lib/db/types';
 import { withSyncLock } from './lock';
 import {
     hasStatus,
@@ -784,9 +778,9 @@ export class SyncEngine {
                 return new Set<string>();
             }
 
-            const free = summary?.value as FreeSummary | undefined;
+            const free = asFreeSummary(summary?.value);
 
-            if (free === undefined || isWeekOver(free, new Date())) {
+            if (free === null || isWeekOver(free, new Date())) {
                 await db.meta.delete('limited_ids');
 
                 return new Set<string>();

@@ -35,11 +35,11 @@ afterEach(() => {
     start.mockClear();
 });
 
-function open(draft: string | null = 'Buy tickets') {
+function open(text: string | null = 'Buy tickets') {
     render(<LimitSheet />);
     act(() =>
         limitSheetStore.open({
-            draft,
+            kept: text === null ? null : { text, how: 'draft' },
             summary: {
                 weeklyLimit: 5,
                 createdThisWeek: 5,

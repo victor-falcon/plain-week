@@ -52,7 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Free accounts in the web planner (SaaS mode).** An account without a plan syncs on the web too. Before a new task
   is made (the new-task row, Duplicate) the planner estimates the week's count locally, offline too: the 6th task is
   kept as a draft and a limit sheet offers the plans (Monthly preselected, Weekly, Lifetime) with "Not now". The draft
-  becomes a task once the account has a plan. Tasks the server still refuses over the limit stay on the device, held
+  becomes a task once the account has a plan, or when the limit comes back the next week. Tasks the server still refuses over the limit stay on the device, held
   back from sync until the account has a plan or the week starts over. Guests and self-hosted instances never see a
   limit. Settings › Billing shows "Free plan" with the week's count.
 

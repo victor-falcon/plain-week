@@ -149,9 +149,10 @@ Google Calendar is not fed by a free account's pushes (a calendar connected whil
 The web client syncs a free account like any other and estimates the limit locally, so a sixth task is stopped
 before it is made, offline too ([architecture.md](./architecture.md#free-accounts-libbilling)):
 
-- The planner's new-task row and Duplicate check the estimate first. At the limit the task is kept as a draft and the
-  limit sheet opens ([style.md](./style.md#limit-sheet)): the three plans (Monthly preselected), "Not now" and a close
-  button. The draft is created as a task once the account has a plan, after Checkout.
+- The planner's new-task row and Duplicate check the estimate first. At the limit the limit sheet opens
+  ([style.md](./style.md#limit-sheet)): the three plans (Monthly preselected), "Not now" and a close button. A typed
+  task is kept as a draft, created as a task once the account has a plan (after Checkout) or the limit has room again
+  (the next week).
 - A push the server still refuses (another device, a clock off) keeps those tasks on the device, held back from
   pushes until the account has a plan or the week is over, and opens the same sheet.
 - The planner never redirects to `/plans`. The account menu has "Choose a plan", and Settings › Billing shows "Free

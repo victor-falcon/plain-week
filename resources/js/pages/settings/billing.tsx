@@ -47,9 +47,10 @@ function formatDate(iso: string | null): string {
  */
 function FreePlan({ free }: { free: FreeTier }) {
     const { auth } = usePage().props;
-    const createdAt = auth.user?.created_at ?? '';
+    const createdAt = auth.user?.created_at ?? null;
+    // Without the account's age a guest's tasks cannot be told apart: the server's count only.
     const estimate = useLiveQuery(
-        () => estimateFreeTier(free, createdAt),
+        () => (createdAt ? estimateFreeTier(free, createdAt) : null),
         [free, createdAt],
     );
     const summary = estimate?.summary ?? free;

@@ -471,18 +471,20 @@ the viewport) a free account gets when a new task would go over its weekly limit
 for guests (no limit: their tasks stay local) and never on a self-hosted instance.
 
 - `DialogTitle` "You've reached 5 tasks this week"; `DialogDescription` "We saved «…» as a draft; it is added when you
-  choose a plan. The free limit comes back on Monday, December 7." (the reset from the summary's `resetsAt`, in the
-  browser's time zone; only the second sentence when there is no draft).
+  choose a plan or when the free limit comes back on Monday, December 7." (the reset from the summary's `resetsAt`, in
+  the browser's time zone). A task the server refused keeps its place on the device: "«…» stays on this device and
+  syncs when you choose a plan or when the free limit comes back on …". From Duplicate nothing is kept: only "The free
+  limit comes back on …".
 - Two stats in `bg-muted` tiles: tasks completed this week (local `done_at` since Monday) and weeks planning (since
   the account was made).
 - The plans as a `RadioGroup` of bordered rows (`has-data-checked:border-foreground`): Monthly first and preselected,
   with a `Badge` "Save 38 %" (computed from the Weekly and Monthly prices, left out when it cannot be told), then
   Weekly and Lifetime. Each row: name and "price · note". Prices from `usePlanPrices`; without Monthly in Stripe,
-  Weekly is preselected.
+  Weekly is preselected. When the prices cannot be loaded (offline, none cached) a muted line says so and the primary
+  button is "See the plans" (to `/plans`).
 - `DialogFooter`, stacked: the primary `Button` (`lg`) says the price ("Subscribe for 7,99 € a month", "Buy for
   49,99 €") and starts Checkout (`useCheckout`, a `Spinner` while it leaves); a ghost "Not now" closes it. The
-  dialog's close button and Esc do the same. Closing keeps the draft; it is created as a task once the account has a
-  plan.
+  dialog's close button and Esc do the same. Closing keeps the draft.
 
 ## Task dialog
 
