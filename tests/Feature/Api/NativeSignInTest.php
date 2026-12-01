@@ -6,6 +6,8 @@ use App\Models\User;
 use Firebase\JWT\JWT;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -294,7 +296,8 @@ test('identities we do not sign in are refused with a reason', function (array $
         ->assertForbidden()
         ->assertJsonPath('error', $reason);
 
-    expect(Passport::token()->newQuery()->count())->toBe(0);
+    expect(Passport::token()->newQuery()->count())->toBe(0)
+        ->and(SocialAccount::query()->where('subject', 'apple-user-1')->exists())->toBeFalse();
 })->with([
     'no email' => [['email' => null], null, 'missing_email'],
     'unverified email of an existing account' => [['email_verified' => 'false'], fn () => User::factory()->create(['email' => 'ada@example.com']), 'unverified_email'],
@@ -306,18 +309,53 @@ test('identities we do not sign in are refused with a reason', function (array $
         config(['auth.registration.enabled' => false]);
         User::factory()->create();
     }, 'registration_closed'],
-    'two-factor on' => [[], fn () => User::factory()->create([
+    'two-factor on, not linked yet' => [[], fn () => User::factory()->create([
         'email' => 'ada@example.com',
         'two_factor_secret' => encrypt('secret'),
         'two_factor_confirmed_at' => now(),
     ]), 'two_factor_required'],
 ]);
 
-test('a new account with an unverified email is created unverified', function () {
+test('no account is created for an email the provider did not verify', function () {
     nativeSignIn(['provider' => 'google', 'id_token' => nativeIdToken(NativeProvider::Google, ['email_verified' => false]), 'client_id' => nativeAppClient()])
-        ->assertOk();
+        ->assertForbidden()
+        ->assertJsonPath('error', 'unverified_email');
 
-    expect(User::query()->sole()->email_verified_at)->toBeNull();
+    expect(User::query()->count())->toBe(0);
+});
+
+test('an ID token is accepted only once', function () {
+    $clientId = nativeAppClient();
+    $token = nativeIdToken(NativeProvider::Apple);
+
+    nativeSignIn(['provider' => 'apple', 'id_token' => $token, 'client_id' => $clientId])->assertOk();
+    nativeSignIn(['provider' => 'apple', 'id_token' => $token, 'client_id' => $clientId])
+        ->assertUnauthorized()
+        ->assertJsonPath('error', 'invalid_token');
+
+    expect(Passport::token()->newQuery()->count())->toBe(1);
+});
+
+test('a provider that cannot be reached answers 503, not an invalid token', function () {
+    Cache::flush();
+    Http::swap(new Factory);
+    Http::fake(['*' => Http::response('down', 503)]);
+
+    nativeSignIn(['provider' => 'apple', 'id_token' => nativeIdToken(NativeProvider::Apple), 'client_id' => nativeAppClient()])
+        ->assertServiceUnavailable()
+        ->assertJsonPath('error', 'temporarily_unavailable');
+});
+
+test('a made-up key id refreshes the cached keys at most once a minute', function () {
+    $clientId = nativeAppClient();
+
+    foreach (range(1, 3) as $_) {
+        nativeSignIn(['provider' => 'apple', 'id_token' => nativeIdToken(NativeProvider::Apple, kid: 'forged-key'), 'client_id' => $clientId])
+            ->assertUnauthorized();
+    }
+
+    // The discovery document, the keys, and one forced refresh of the keys; then the cooldown holds.
+    Http::assertSentCount(3);
 });
 
 test('native sign-in is throttled per IP', function () {

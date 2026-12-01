@@ -21,8 +21,12 @@ use Illuminate\Support\Str;
  * 2. Otherwise the account with the same email, only when the provider verified it. It is then linked, unless it is
  *    already linked to another identity at this provider. An account whose own email was never verified loses every
  *    credential set before ("pre-hijacking", `RevokeCredentials`).
- * 3. Otherwise a new password-less account, only while sign-up is open. Apple sends the name only to the app and
- *    only the first time, so the app passes it along as `$name`.
+ * 3. Otherwise a new password-less account, only while sign-up is open and the provider verified the email (an
+ *    unverified address could be someone else's, who could then never link it). Apple sends the name only to the
+ *    app and only the first time, so the app passes it along as `$name`.
+ *
+ * An account with two-factor on is refused before anything is linked: the app has no way to pass the challenge, so it
+ * signs in through the browser (OAuth) instead.
  */
 final class ResolveNativeUser
 {
@@ -53,7 +57,7 @@ final class ResolveNativeUser
             ?->user;
 
         if ($linked !== null) {
-            return $linked;
+            return self::withoutTwoFactor($linked);
         }
 
         $email = Str::lower(trim((string) $identity->email));
@@ -65,11 +69,15 @@ final class ResolveNativeUser
         $existing = User::query()->whereRaw('lower(email) = ?', [$email])->first();
 
         if ($existing !== null) {
-            return $this->link($existing, $identity);
+            return $this->link(self::withoutTwoFactor($existing), $identity);
         }
 
         if (! Registration::open()) {
             throw new NativeSignInRefused(NativeSignInRefused::REGISTRATION_CLOSED);
+        }
+
+        if (! $identity->emailVerified) {
+            throw new NativeSignInRefused(NativeSignInRefused::UNVERIFIED_EMAIL);
         }
 
         return DB::transaction(function () use ($identity, $email, $name): User {
@@ -78,13 +86,12 @@ final class ResolveNativeUser
                 'name' => Str::limit(self::name($identity, $name, $email), 255, ''),
                 'email' => $email,
                 'password' => null,
-                'email_verified_at' => $identity->emailVerified ? now() : null,
+                'email_verified_at' => now(),
                 'locale' => $this->request->getPreferredLanguage(CreateNewUser::LOCALES),
             ])->save();
 
             $user->socialAccounts()->create(['provider' => $identity->provider, 'subject' => $identity->subject]);
 
-            // Like a sign-up: an unverified address gets the verification email.
             event(new Registered($user));
 
             return $user;
@@ -111,6 +118,15 @@ final class ResolveNativeUser
 
             return $existing;
         });
+    }
+
+    private static function withoutTwoFactor(User $user): User
+    {
+        if ($user->two_factor_secret !== null && $user->two_factor_confirmed_at !== null) {
+            throw new NativeSignInRefused(NativeSignInRefused::TWO_FACTOR_REQUIRED);
+        }
+
+        return $user;
     }
 
     private static function name(NativeIdentity $identity, ?string $name, string $email): string

@@ -43,6 +43,7 @@ class NativeSignInController extends Controller
         ResolveNativeUser $resolve,
         ClientRepository $clients,
         AuthorizationServer $server,
+        RefreshTokenRepository $refreshTokens,
         ServerRequestInterface $psrRequest,
         ResponseInterface $psrResponse,
     ): Response {
@@ -69,10 +70,6 @@ class NativeSignInController extends Controller
 
         try {
             $user = $resolve($verify($provider, $data['id_token'], $data['nonce'] ?? null), $data['name'] ?? null);
-
-            if ($user->two_factor_secret !== null && $user->two_factor_confirmed_at !== null) {
-                throw new NativeSignInRefused(NativeSignInRefused::TWO_FACTOR_REQUIRED);
-            }
         } catch (NativeSignInRefused $e) {
             return $this->error($e->status(), $e->reason, $e->getMessage());
         }
@@ -80,7 +77,7 @@ class NativeSignInController extends Controller
         // A copy of Passport's server with the grant for this user only; /oauth/token never offers it.
         $server = clone $server;
         $server->enableGrantType(
-            new NativeSignInGrant($user, app(RefreshTokenRepository::class)),
+            new NativeSignInGrant($user, $refreshTokens),
             Passport::tokensExpireIn(),
         );
 

@@ -5,11 +5,14 @@ namespace App\Auth\Native;
 use App\Auth\Oidc\IdTokenDecoder;
 use App\Auth\Oidc\OidcException;
 use Illuminate\Http\Client\HttpClientException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Date;
 
 /**
  * Verifies an ID token the app got from Sign in with Apple or Google Sign-In: the signature against the provider's
  * JWKS, `exp`/`iat`, `iss`, `aud` (and `azp` when there are several audiences) in the configured client ids, a
- * subject, and the nonce when the app sent one.
+ * subject, and the nonce when the app sent one. A token is accepted once: a copy sent again (intercepted, leaked
+ * from a log) is refused until it expires.
  */
 final class VerifyIdToken
 {
@@ -20,8 +23,12 @@ final class VerifyIdToken
     {
         try {
             $claims = IdTokenDecoder::decode($idToken, $provider->discovery());
-        } catch (OidcException|HttpClientException $e) {
-            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, $e->getMessage());
+        } catch (HttpClientException $e) {
+            report($e);
+
+            throw new NativeSignInRefused(NativeSignInRefused::PROVIDER_UNAVAILABLE, "Could not reach {$provider->value} to check the token.");
+        } catch (OidcException) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token is invalid or expired.');
         }
 
         if (! in_array($claims['iss'] ?? null, $provider->issuers(), true)) {
@@ -50,6 +57,11 @@ final class VerifyIdToken
 
         if ($nonce !== null && ! self::nonceMatches($nonce, $claims['nonce'] ?? null)) {
             throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token nonce does not match.');
+        }
+
+        // Last, so a token refused for another reason can be fixed and sent again.
+        if (! Cache::add('native-sign-in.used.'.hash('sha256', $idToken), true, Date::createFromTimestamp((int) $claims['exp'])->addMinutes(2))) {
+            throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token was already used.');
         }
 
         $name = $claims['name'] ?? null;

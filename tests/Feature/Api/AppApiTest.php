@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Passport\Passport;
+use Stripe\Exception\InvalidRequestException;
 
 uses(RefreshDatabase::class);
 
@@ -40,13 +41,14 @@ function apiAuth(string $token, ?SyncFormat $format = SyncFormat::DailyRules): a
 
 /**
  * The OAuth flow a native app goes through: it registers itself with its `plainweek://` redirect, the user approves
- * it on the consent card and the app exchanges the code with its PKCE verifier. Returns the access token.
+ * it on the consent card and the app exchanges the code with its PKCE verifier. Returns the access token. With
+ * another `$redirect`, the same flow for an agent (an MCP connector).
  */
-function appOAuthToken(User $user): string
+function appOAuthToken(User $user, string $redirect = APP_CALLBACK): string
 {
     $clientId = test()->postJson('/oauth/register', [
         'client_name' => 'Plain Week for Mac',
-        'redirect_uris' => [APP_CALLBACK],
+        'redirect_uris' => [$redirect],
         'grant_types' => ['authorization_code', 'refresh_token'],
         'token_endpoint_auth_method' => 'none',
     ])->assertCreated()->json('client_id');
@@ -55,7 +57,7 @@ function appOAuthToken(User $user): string
     $query = [
         'response_type' => 'code',
         'client_id' => $clientId,
-        'redirect_uri' => APP_CALLBACK,
+        'redirect_uri' => $redirect,
         'state' => 'app-state',
         'scope' => 'mcp:use',
         'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
@@ -67,7 +69,7 @@ function appOAuthToken(User $user): string
         ->get('/oauth/authorize?'.http_build_query($query))
         ->assertOk()
         ->assertInertia(function (Assert $page) use (&$authToken) {
-            $page->component('oauth/authorize')->where('redirectHost', 'plainweek://oauth');
+            $page->component('oauth/authorize');
             $authToken = $page->toArray()['props']['authToken'];
         });
 
@@ -77,7 +79,7 @@ function appOAuthToken(User $user): string
         'auth_token' => $authToken,
     ])->assertRedirect()->headers->get('Location');
 
-    expect($location)->toStartWith(APP_CALLBACK.'?');
+    expect($location)->toStartWith($redirect.'?');
     parse_str((string) parse_url($location, PHP_URL_QUERY), $callback);
 
     // The app talks to the API without the browser's session.
@@ -87,7 +89,7 @@ function appOAuthToken(User $user): string
     return test()->postJson('/oauth/token', [
         'grant_type' => 'authorization_code',
         'client_id' => $clientId,
-        'redirect_uri' => APP_CALLBACK,
+        'redirect_uri' => $redirect,
         'code_verifier' => $verifier,
         'code' => $callback['code'],
     ])->assertOk()->json('access_token');
@@ -363,15 +365,16 @@ test('DELETE /me deletes the account with an app token and revokes every token',
     $this->getJson(route('api.me'), apiAuth($agentToken))->assertUnauthorized();
 });
 
-test('a personal access token cannot delete the account', function () {
+test('an agent cannot delete the account, with a personal token or as an OAuth connector', function (string $kind) {
     $user = User::factory()->create();
+    $token = $kind === 'personal' ? personalToken($user) : appOAuthToken($user, 'http://127.0.0.1:33418/callback');
 
-    $this->deleteJson(route('api.me.destroy'), headers: apiAuth(personalToken($user)))
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth($token))
         ->assertForbidden()
         ->assertJsonPath('error', 'forbidden');
 
     expect($user->fresh())->not->toBeNull();
-});
+})->with(['personal', 'connector']);
 
 test('DELETE /me needs a token', function () {
     $this->deleteJson(route('api.me.destroy'))->assertUnauthorized();
@@ -392,6 +395,17 @@ test('a subscription already cancelled is left alone', function () {
     $user = weeklySubscriber(endsAt: now()->addDays(3));
 
     // No Stripe route for the cancellation: calling it would fail the request.
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth(appOAuthToken($user)))->assertNoContent();
+
+    expect($user->fresh())->toBeNull();
+});
+
+test('a subscription Stripe no longer has does not block the deletion', function () {
+    enableSaas()->on('delete', '/v1/subscriptions/sub_test', function () {
+        throw InvalidRequestException::factory('No such subscription', 404, null, null, null, 'resource_missing');
+    });
+    $user = weeklySubscriber();
+
     $this->deleteJson(route('api.me.destroy'), headers: apiAuth(appOAuthToken($user)))->assertNoContent();
 
     expect($user->fresh())->toBeNull();

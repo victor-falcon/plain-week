@@ -5,6 +5,7 @@ namespace App\Auth\Oidc;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
+use Illuminate\Http\Client\HttpClientException;
 use Throwable;
 use UnexpectedValueException;
 
@@ -23,7 +24,8 @@ final class IdTokenDecoder
      *
      * @return array<string, mixed>
      *
-     * @throws OidcException
+     * @throws OidcException for a token that does not verify, or a broken discovery document
+     * @throws HttpClientException when the discovery document or the keys could not be fetched
      */
     public static function decode(string $idToken, OidcDiscovery $discovery): array
     {
@@ -40,7 +42,8 @@ final class IdTokenDecoder
 
                 $payload = JWT::decode($idToken, self::keys($discovery, refresh: true));
             }
-        } catch (OidcException $e) {
+        } catch (OidcException|HttpClientException $e) {
+            // Not the token's fault: the issuer's discovery document or keys could not be fetched.
             throw $e;
         } catch (Throwable $e) {
             throw new OidcException('The ID token is invalid: '.$e->getMessage(), previous: $e);

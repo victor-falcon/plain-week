@@ -11,13 +11,10 @@ use Illuminate\Support\Facades\Route;
 
 // Native sign-in (docs/architecture.md#native-sign-in): the app trades an Apple or Google ID token for the tokens
 // /oauth/token would give. No auth (this is how the app gets a token); throttled per IP.
-Route::prefix('v1/auth')
-    ->name('api.auth.')
-    ->middleware('throttle:native-sign-in')
-    ->group(function () {
-        Route::get('providers', [NativeSignInController::class, 'providers'])->name('providers');
-        Route::post('native', [NativeSignInController::class, 'store'])->name('native');
-    });
+Route::prefix('v1/auth')->name('api.auth.')->group(function () {
+    Route::get('providers', [NativeSignInController::class, 'providers'])->middleware('throttle:60,1')->name('providers');
+    Route::post('native', [NativeSignInController::class, 'store'])->middleware('throttle:native-sign-in')->name('native');
+});
 
 // The app API for native apps and other token clients (docs/architecture.md#app-api), under /api. No session, cookies
 // or CSRF: a Passport Bearer token (the `api` guard), either an OAuth access token (authorization code + PKCE) or a

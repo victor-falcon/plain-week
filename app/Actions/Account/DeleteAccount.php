@@ -6,6 +6,7 @@ use App\Integrations\GoogleCalendar\DisconnectGoogleCalendar;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
+use Stripe\Exception\InvalidRequestException;
 use Throwable;
 
 /**
@@ -13,7 +14,8 @@ use Throwable;
  * through their foreign keys; what lives elsewhere is cleaned up first:
  *
  * - A running Stripe subscription (SaaS mode) is cancelled at once, or the customer would keep being charged. If
- *   Stripe can't be reached the account is not deleted, so the user can try again.
+ *   Stripe can't be reached the account is not deleted, so the user can try again; one Stripe no longer has counts
+ *   as cancelled. A Stripe call can't be rolled back: if the database then failed, the account stays without it.
  * - The Google Calendar connection is removed, best effort: the account is deleted whatever Google answers.
  * - App and agent tokens and pending authorization codes are deleted explicitly, not left to the cascade.
  */
@@ -57,6 +59,15 @@ final class DeleteAccount
             return;
         }
 
-        $subscription->cancelNow();
+        try {
+            $subscription->cancelNow();
+        } catch (InvalidRequestException $e) {
+            // Already gone at Stripe (deleted by hand, or the customer was): nothing left to charge.
+            if ($e->getStripeCode() !== 'resource_missing') {
+                throw $e;
+            }
+
+            $subscription->markAsCanceled();
+        }
     }
 }

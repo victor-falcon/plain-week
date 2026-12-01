@@ -12,10 +12,13 @@ final class NativeSignInRefused extends RuntimeException
     /** The ID token is malformed, badly signed, expired, for another app, or its nonce does not match. */
     public const string INVALID_TOKEN = 'invalid_token';
 
+    /** The provider's keys could not be fetched: try again later. */
+    public const string PROVIDER_UNAVAILABLE = 'temporarily_unavailable';
+
     /** The provider sent no email address. */
     public const string MISSING_EMAIL = 'missing_email';
 
-    /** A local account has this email, but the provider has not verified it. */
+    /** The provider has not verified the email address. */
     public const string UNVERIFIED_EMAIL = 'unverified_email';
 
     /** The local account with this email is linked to another identity at the same provider. */
@@ -33,10 +36,15 @@ final class NativeSignInRefused extends RuntimeException
     }
 
     /**
-     * The HTTP status the app gets: 401 for a token that proves nothing, 403 for an identity we won't sign in.
+     * The HTTP status the app gets: 401 for a token that proves nothing, 503 when the provider can't be reached, 403
+     * for an identity we won't sign in.
      */
     public function status(): int
     {
-        return $this->reason === self::INVALID_TOKEN ? 401 : 403;
+        return match ($this->reason) {
+            self::INVALID_TOKEN => 401,
+            self::PROVIDER_UNAVAILABLE => 503,
+            default => 403,
+        };
     }
 }

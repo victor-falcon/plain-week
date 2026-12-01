@@ -69,6 +69,7 @@ final class NativeSignInGrant extends AbstractGrant
 
     /**
      * A client may sign in natively when it may use the authorization code grant: the client the app registered.
+     * Passport checks a client's `grant_types` against the grant's identifier, which no registered client lists.
      */
     protected function supportsGrantType(ClientEntityInterface $client, string $grantType): bool
     {

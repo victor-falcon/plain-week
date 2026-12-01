@@ -14,8 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the account, and returns the same OAuth tokens as the browser flow. `GET /api/v1/auth/providers` tells the app which
   buttons to show. Configure the allowed app ids with `APPLE_CLIENT_IDS` (the official iOS app by default) and
   `GOOGLE_CLIENT_IDS` (off by default).
-- **Delete the account from the apps.** `DELETE /api/v1/me` deletes the account like Settings › Profile, for app tokens
-  (not personal access tokens).
+- **Delete the account from the apps.** `DELETE /api/v1/me` deletes the account like Settings › Profile, with a native
+  app's token only (AI agents can't).
 - **Email prefill.** `/oauth/authorize?...&login_hint=<email>` fills in the email on the login and sign-up pages.
 
 ### Fixed
