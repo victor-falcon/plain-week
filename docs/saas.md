@@ -56,9 +56,6 @@ interval, not by the current `plainweek_monthly` price, so subscribers on a repl
 a price's interval never changes, so it is asked once and cached for good. While Stripe cannot be reached it answers
 Weekly (and waits a minute before asking again); `hasAccess()` never asks Stripe, so access is never affected.
 
-`users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
-offer is shown once; it has no effect on access.
-
 It is used by:
 
 | Where                                        | Effect without access                                                                    |
@@ -79,6 +76,9 @@ no access but blocks a second subscription checkout (weekly or monthly): Setting
 fix the card. A subscriber never gets a second subscription either: switching between Weekly and Monthly is done in
 the Stripe customer portal, which must list both prices as products customers can switch to (Dashboard › Settings ›
 Billing › Customer portal › Subscriptions).
+
+`users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
+offer is shown once; it has no effect on access.
 
 ## Free accounts on the App API
 
