@@ -18,6 +18,7 @@ describe('SaaS mode off (self-hosted)', function () {
         ['GET', '/plans'],
         ['GET', '/billing/prices'],
         ['POST', '/billing/checkout/weekly'],
+        ['POST', '/billing/lifetime-offer/seen'],
         ['GET', '/billing/success'],
         ['GET', '/billing/portal'],
         ['GET', '/settings/billing'],

@@ -8,6 +8,8 @@ import type {
     Saas,
 } from '@/types/auth';
 
+import type { Celebration, FlashToast } from '@/types/ui';
+
 import type { I18nProps } from '@/lib/i18n';
 
 declare module 'react' {
@@ -18,6 +20,12 @@ declare module 'react' {
 
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
+        /** One-time data the server flashes with `Inertia::flash()`. */
+        flashDataType: {
+            toast?: FlashToast;
+            celebration?: Celebration;
+            [key: string]: unknown;
+        };
         sharedPageProps: {
             name: string;
             auth: Auth;

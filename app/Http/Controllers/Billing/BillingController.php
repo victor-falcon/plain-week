@@ -20,6 +20,9 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class BillingController extends Controller
 {
+    /** Session flag: back from Checkout, the paywall is waiting for Stripe to confirm the payment. */
+    private const AWAITING_PAYMENT_KEY = 'billing.awaiting_payment';
+
     /**
      * The paywall: an account without a paid plan chooses one here. A plain
      * JSON request (e.g. from a modal) gets the prices only.
@@ -30,7 +33,15 @@ class BillingController extends Controller
             return $this->prices($catalog, $promotionCodes);
         }
 
-        if ($this->user($request)->hasAccess()) {
+        $user = $this->user($request);
+
+        if ($user->hasAccess()) {
+            // The polling of a payment Stripe had not confirmed yet (started by `success()`) ends here: the planner
+            // celebrates it. Only once: a bookmarked or revisited `?processing=1` just opens the planner.
+            if ($request->boolean('processing') && $request->session()->pull(self::AWAITING_PAYMENT_KEY, false)) {
+                $this->celebrate($user);
+            }
+
             return to_route('home');
         }
 
@@ -38,6 +49,8 @@ class BillingController extends Controller
             'plans' => $this->offers($catalog, $promotionCodes),
             // Back from Checkout before Stripe confirmed the payment: the page polls until access starts.
             'processing' => $request->boolean('processing'),
+            // The one-time Lifetime offer after "Continue free" was already shown to this account.
+            'lifetimeOfferSeen' => $user->lifetime_offer_seen_at !== null,
         ]);
     }
 
@@ -133,12 +146,28 @@ class BillingController extends Controller
         $sessionId = $request->query('session_id');
 
         if (is_string($sessionId) && $fulfill->forUser($user, $sessionId)) {
-            Inertia::flash('toast', ['type' => 'success', 'message' => __('Thanks! Your tasks now sync across your devices.')]);
+            $this->celebrate($user);
 
             return to_route('home');
         }
 
+        $request->session()->put(self::AWAITING_PAYMENT_KEY, true);
+
         return to_route('billing.plans', ['processing' => 1]);
+    }
+
+    /**
+     * The one-time Lifetime offer after "Continue free" was shown: it never
+     * opens again by itself for this account. Only the first call sets it.
+     */
+    public function lifetimeOfferSeen(Request $request): HttpResponse
+    {
+        User::query()
+            ->whereKey($this->user($request)->getKey())
+            ->whereNull('lifetime_offer_seen_at')
+            ->update(['lifetime_offer_seen_at' => now()]);
+
+        return response()->noContent();
     }
 
     /**
@@ -175,6 +204,14 @@ class BillingController extends Controller
         abort_unless($user->hasStripeId(), 404);
 
         return Inertia::location($user->billingPortalUrl(route('billing.edit')));
+    }
+
+    /**
+     * The planner shows the celebration card once, on the next page (a flash).
+     */
+    private function celebrate(User $user): void
+    {
+        Inertia::flash('celebration', ['plan' => $user->plan()?->value]);
     }
 
     /**

@@ -1,5 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { CelebrationCard } from '@/components/billing/celebration-card';
 import { LandingCard } from '@/components/landing/landing-card';
 import { McpAnnouncementDialog } from '@/components/mcp-announcement/mcp-announcement-card';
 import {
@@ -18,7 +19,8 @@ import { plans } from '@/routes/billing';
  * it; this page sets the title and, in SaaS mode, floats the landing card
  * over a guest's planner until they press "Start now". At most one card opens
  * by itself per page load, in this order: the landing card (guests, SaaS),
- * then the one-time MCP announcement (signed in, MCP on), then the "Install
+ * the celebration after a payment (flashed by the server, SaaS), then the
+ * one-time MCP announcement (signed in, MCP on), then the "Install
  * the mobile app" card (a desktop's first visit). A card that loses its turn
  * waits for the next load, and none opens over a task from a `?task=` link.
  * A plan picked on the landing card may open the plan choice first
@@ -45,7 +47,13 @@ function useResumeChosenPlan(signedIn: boolean, hasAccess: boolean) {
 }
 
 export default function Planner() {
-    const { auth, saas, mcp, account } = usePage().props;
+    const { props, flash } = usePage();
+    const { auth, saas, mcp, account } = props;
+    const celebration = flash?.celebration;
+    // The flash it was closed for: a later payment's flash shows again.
+    const [celebrated, setCelebrated] = useState<typeof celebration>();
+    const showCelebration =
+        celebration !== undefined && celebration !== celebrated;
     const dismissed = useSyncExternalStore(
         landingStore.subscribe,
         landingStore.isDismissed,
@@ -58,7 +66,7 @@ export default function Planner() {
     const hasAccess = account?.hasAccess ?? true;
 
     useEffect(() => {
-        if (showLanding) {
+        if (showLanding || showCelebration) {
             mcpAnnouncementStore.deferToNextLoad();
             installAppStore.deferToNextLoad();
 
@@ -83,7 +91,7 @@ export default function Planner() {
         if (isDesktopBrowser() && isReachableFromPhone()) {
             installAppStore.openOnce();
         }
-    }, [showLanding, signedIn, mcpEnabled]);
+    }, [showLanding, showCelebration, signedIn, mcpEnabled]);
 
     useResumeChosenPlan(signedIn, hasAccess);
 
@@ -91,6 +99,12 @@ export default function Planner() {
         <>
             <Head title={t('planner.pageTitle')} />
             {showLanding && <LandingCard />}
+            {showCelebration && (
+                <CelebrationCard
+                    celebration={celebration}
+                    onClose={() => setCelebrated(celebration)}
+                />
+            )}
             <McpAnnouncementDialog />
         </>
     );

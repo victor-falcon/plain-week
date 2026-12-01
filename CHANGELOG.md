@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **One-time Lifetime offer (SaaS mode).** The first "Continue free" of an account on the paywall shows the Lifetime
+  offer ("Pay once and forget about it") before the planner, once per account (`POST /billing/lifetime-offer/seen` sets
+  `users.lifetime_offer_seen_at`).
+- **Celebration after paying (SaaS mode).** Back from a successful payment, the planner shows "It's yours, {name}!"
+  with the plan now active, instead of a toast. Also once the paywall's "Confirming your payment…" polling ends.
+- **Notifications prompt.** The first time a signed-in user gives a task a time, on an instance with Web Push, the
+  planner asks "Remind you before «task»?": "Remind me" turns notifications on for this device, "Not now" is remembered
+  on this device.
+
 - **`users.lifetime_offer_seen_at`.** A nullable timestamp that records when the account was shown the one-time
   Lifetime offer, so it is shown only once. Nothing reads or writes it yet.
 - **Sign in with Apple and Google from the apps.** `POST /api/v1/auth/native` takes the ID token the app got from Sign

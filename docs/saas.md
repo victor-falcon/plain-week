@@ -34,6 +34,17 @@ mode: `OIDC_ENABLED` defaults to `false` when `SAAS_ENABLED=true`, so plainweek.
   limits": Monthly or Weekly, or "Continue free" to the planner) → Stripe Checkout → back to the planner. All are
   floating cards over the planner (see [style.md](./style.md#landing-card)). A plan picked on the landing card (Monthly
   or Weekly) opens the paywall on that plan after signing up.
+- **One-time Lifetime offer.** The first time an account presses "Continue free" on the paywall, the paywall card
+  turns into the Lifetime offer ("Pay once and forget about it", the Lifetime price "once", "Buy for €49.99" through
+  the usual Lifetime checkout, or "Continue free" to the planner). Opening it calls `POST /billing/lifetime-offer/seen`,
+  which sets `users.lifetime_offer_seen_at` once; `/plans` passes it as `lifetimeOfferSeen`, and from then on
+  "Continue free" goes straight to the planner. It never opens on its own again for that account (Lifetime stays in Settings ›
+  Billing; it is no longer on the landing card or the plan choice). If that request fails (offline), the offer may show once more.
+- **Celebration.** After a payment, the planner shows a celebration card once ("It's yours, {first name}!", the plan
+  now active, the reminders tip while the instance has Web Push, "Go to my week"). The server flashes it
+  (`Inertia::flash('celebration', ['plan' => …])`) from `/billing/success` when the session is fulfilled, and from
+  `/plans?processing=1` when its polling (started by that success redirect, a session flag) finds the payment
+  confirmed; a reload or a revisited polling URL never shows it again.
 
 ## Sign-up answers
 
@@ -185,21 +196,22 @@ simpler rule wins. Two consequences of comparing a device's clock with the serve
 
 All behind `EnsureSaasEnabled` (`404` when SaaS mode is off), in `routes/billing.php` and `bootstrap/app.php`:
 
-| Route                                 | Name                      | Notes                                                                                                                                                |
-| ------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /plans`                          | `billing.plans`           | `auth`. The paywall (Inertia `billing/plans`, a card over the planner); `?processing=1` polls until a pending payment is confirmed. JSON: prices     |
-| `GET\|POST /billing/checkout/{plan}`  | `billing.checkout`        | `auth`, `weekly`, `monthly` or `lifetime`. Inertia: external redirect to Checkout; plain JSON: `{ url }` (`409` if already owned)                    |
-| `POST /billing/promotion-code/{plan}` | `billing.promotion-code`  | `auth`. Checks a promotion code for a plan: `{ code, price }` with the price it gives, or `422`                                                      |
-| `GET /billing/success`                | `billing.success`         | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` or `/plans?processing=1`                                      |
-| `GET /billing/portal`                 | `billing.portal`          | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                                   |
-| `GET /settings/billing`               | `billing.edit`            | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                        |
-| `GET /billing/prices`                 | `billing.prices`          | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour; `monthly` is `null` without its price) and the featured code |
-| `GET /terms`, `GET /privacy`          | `legal.*`                 | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                                  |
-| `POST /stripe/webhook`                | `cashier.webhook`         | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
-| `POST /api/v1/billing/google-play`    | `api.billing.google-play` | App API (`auth:api`, `throttle:api`). Verifies a Google Play purchase; see [Google Play](#google-play)                                               |
-| `POST /google-play/rtdn`              | `google-play.rtdn`        | Outside the web group, `?token=` checked against `GOOGLE_PLAY_RTDN_TOKEN`. Google Play real-time developer notifications                             |
-| `POST /api/v1/billing/app-store`      | `api.billing.app-store`   | App API (`auth:api`, `throttle:api`). Verifies App Store transactions offline; see [App Store](#app-store)                                           |
-| `POST /webhooks/app-store`            | `app-store.webhook`       | Outside the web group, no auth (the payload is signed), `throttle:120,1`. App Store Server Notifications v2                                          |
+| Route                                 | Name                          | Notes                                                                                                                                                |
+| ------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /plans`                          | `billing.plans`               | `auth`. The paywall (Inertia `billing/plans`, a card over the planner); `?processing=1` polls until a pending payment is confirmed. JSON: prices     |
+| `GET\|POST /billing/checkout/{plan}`  | `billing.checkout`            | `auth`, `weekly`, `monthly` or `lifetime`. Inertia: external redirect to Checkout; plain JSON: `{ url }` (`409` if already owned)                    |
+| `POST /billing/promotion-code/{plan}` | `billing.promotion-code`      | `auth`. Checks a promotion code for a plan: `{ code, price }` with the price it gives, or `422`                                                      |
+| `GET /billing/success`                | `billing.success`             | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` (with the celebration) or `/plans?processing=1`               |
+| `POST /billing/lifetime-offer/seen`   | `billing.lifetime-offer.seen` | `auth`, `throttle:10,1`. The one-time Lifetime offer was shown: sets `lifetime_offer_seen_at` if it is null (idempotent), `204`                      |
+| `GET /billing/portal`                 | `billing.portal`              | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                                   |
+| `GET /settings/billing`               | `billing.edit`                | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                        |
+| `GET /billing/prices`                 | `billing.prices`              | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour; `monthly` is `null` without its price) and the featured code |
+| `GET /terms`, `GET /privacy`          | `legal.*`                     | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                                  |
+| `POST /stripe/webhook`                | `cashier.webhook`             | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
+| `POST /api/v1/billing/google-play`    | `api.billing.google-play`     | App API (`auth:api`, `throttle:api`). Verifies a Google Play purchase; see [Google Play](#google-play)                                               |
+| `POST /google-play/rtdn`              | `google-play.rtdn`            | Outside the web group, `?token=` checked against `GOOGLE_PLAY_RTDN_TOKEN`. Google Play real-time developer notifications                             |
+| `POST /api/v1/billing/app-store`      | `api.billing.app-store`       | App API (`auth:api`, `throttle:api`). Verifies App Store transactions offline; see [App Store](#app-store)                                           |
+| `POST /webhooks/app-store`            | `app-store.webhook`           | Outside the web group, no auth (the payload is signed), `throttle:120,1`. App Store Server Notifications v2                                          |
 
 `GET` on the checkout route lets a guest pick a plan before having an account: `auth` stores it as the intended URL,
 and Fortify sends the user back to it after logging in or registering.

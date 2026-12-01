@@ -7,6 +7,7 @@ import {
     PopoverTrigger,
 } from '@/components/ui/popover';
 import { updateTask } from '@/lib/db/tasks';
+import { pushPromptStore } from '@/lib/notifications/prompt';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { useTaskEditor } from './task-editor';
@@ -29,11 +30,23 @@ export function TaskTimePicker() {
         const time = TIME_PATTERN.test(value) ? value : null;
 
         if ((value === '' || time !== null) && time !== task.time) {
-            edit((id, scope) => updateTask(id, { time }, { scope }), {
-                onCancel: () => {
-                    field.value = task.time ?? '';
+            edit(
+                async (id, scope) => {
+                    const saved = await updateTask(id, { time }, { scope });
+
+                    // Shows once the dialog closes (`PushPrompt`).
+                    if (time !== null) {
+                        pushPromptStore.offer(saved.text);
+                    }
+
+                    return saved;
                 },
-            });
+                {
+                    onCancel: () => {
+                        field.value = task.time ?? '';
+                    },
+                },
+            );
         }
     };
 

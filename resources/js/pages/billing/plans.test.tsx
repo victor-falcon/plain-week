@@ -6,6 +6,7 @@ import type { Offers } from '@/components/billing/offers';
 import Plans from './plans';
 
 const start = vi.fn();
+const replaceProp = vi.fn();
 
 type HttpOptions = {
     onSuccess?: (response: unknown) => void;
@@ -24,6 +25,7 @@ vi.mock('@inertiajs/react', async () => {
 
     return {
         Head: () => null,
+        router: { replaceProp: (...args: unknown[]) => replaceProp(...args) },
         // A minimal stand-in for Inertia's `useHttp` (it posts with XHR).
         useHttp: <T extends Record<string, string>>(initial: T) => {
             const [data, setData] = useState(initial);
@@ -81,6 +83,12 @@ vi.mock('@/hooks/use-checkout', () => ({
     useCheckout: () => ({ start, pending: null }),
 }));
 
+const send = vi.fn(() => Promise.resolve(new Response(null)));
+
+vi.mock('@/lib/sync/transport', () => ({
+    send: (...args: unknown[]) => send(...(args as [])),
+}));
+
 const offers: Offers = {
     weekly: { price: '€2.99' },
     monthly: { price: '€7.99' },
@@ -105,13 +113,15 @@ afterEach(() => {
     cleanup();
     start.mockClear();
     logOut.mockClear();
+    send.mockClear();
+    replaceProp.mockClear();
     savedTasks = 3;
     sessionStorage.clear();
 });
 
 describe('Plans', () => {
     it('reads like the apps: the saved tasks, Monthly first and preselected, then Weekly', () => {
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         expect(
             screen.getByRole('dialog', { name: 'Your week, without limits' }),
@@ -150,7 +160,7 @@ describe('Plans', () => {
 
     it('says one task, or none, without a count', () => {
         savedTasks = 1;
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
         expect(
             screen.queryByText(
                 'Your task is already saved. Choose how to continue.',
@@ -159,19 +169,19 @@ describe('Plans', () => {
         cleanup();
 
         savedTasks = 0;
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
         expect(screen.queryByText('Choose how to continue.')).not.toBeNull();
     });
 
     it('leaves the description out while the local count loads', () => {
         savedTasks = undefined;
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         expect(screen.queryByText(/Choose how to continue/)).toBeNull();
     });
 
     it('continues free to the planner', () => {
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         const continueFree = screen.getByRole('link', {
             name: 'Continue free 5 tasks a week',
@@ -180,10 +190,70 @@ describe('Plans', () => {
         expect(continueFree.getAttribute('href')).toBe('/');
     });
 
+    it('opens the one-time Lifetime offer on the first "Continue free" and marks it seen', async () => {
+        const user = userEvent.setup();
+
+        render(
+            <Plans
+                plans={offers}
+                processing={false}
+                lifetimeOfferSeen={false}
+            />,
+        );
+
+        expect(send).not.toHaveBeenCalled();
+
+        await user.click(
+            screen.getByRole('link', { name: 'Continue free 5 tasks a week' }),
+        );
+
+        expect(
+            screen.getByRole('dialog', {
+                name: 'Pay once and forget about it',
+            }),
+        ).not.toBeNull();
+        expect(
+            screen.getByText(/Before you continue free: Lifetime/),
+        ).not.toBeNull();
+        expect(
+            document.querySelector('[data-test="lifetime-offer-price"]')
+                ?.textContent,
+        ).toBe('€49.99once');
+        expect(send).toHaveBeenCalledWith('/billing/lifetime-offer/seen', {
+            method: 'POST',
+        });
+        expect(replaceProp).toHaveBeenCalledWith('lifetimeOfferSeen', true);
+
+        expect(
+            screen
+                .getByRole('link', { name: 'Continue free' })
+                .getAttribute('href'),
+        ).toBe('/');
+
+        await user.click(
+            screen.getByRole('button', { name: 'Buy for €49.99' }),
+        );
+
+        expect(start).toHaveBeenCalledWith('lifetime');
+    });
+
+    it('goes straight to the planner once the offer was seen', async () => {
+        const user = userEvent.setup();
+
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
+
+        await user.click(
+            screen.getByRole('link', { name: 'Continue free 5 tasks a week' }),
+        );
+
+        expect(screen.queryByText('Pay once and forget about it')).toBeNull();
+        expect(send).not.toHaveBeenCalled();
+    });
+
     it('starts checkout for the chosen plan', async () => {
         const user = userEvent.setup();
 
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         await user.click(screen.getByRole('radio', { name: /Weekly/ }));
 
@@ -205,7 +275,11 @@ describe('Plans', () => {
 
     it('preselects Weekly until Monthly has a price', () => {
         render(
-            <Plans plans={{ ...offers, monthly: null }} processing={false} />,
+            <Plans
+                plans={{ ...offers, monthly: null }}
+                processing={false}
+                lifetimeOfferSeen
+            />,
         );
 
         expect(screen.queryByRole('radio', { name: /Monthly/ })).toBeNull();
@@ -216,7 +290,7 @@ describe('Plans', () => {
     it('preselects the plan picked on the landing card, once', () => {
         sessionStorage.setItem('plain-week.chosen-plan', 'weekly');
 
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         expect(checked(/Weekly/)).toBe('true');
         expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
@@ -225,7 +299,7 @@ describe('Plans', () => {
     it('ignores a Lifetime picked on an older landing card', () => {
         sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
 
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         expect(screen.queryByRole('radio', { name: /Lifetime/ })).toBeNull();
         expect(checked(/Monthly/)).toBe('true');
@@ -235,7 +309,11 @@ describe('Plans', () => {
         sessionStorage.setItem('plain-week.chosen-plan', 'monthly');
 
         render(
-            <Plans plans={{ ...offers, monthly: null }} processing={false} />,
+            <Plans
+                plans={{ ...offers, monthly: null }}
+                processing={false}
+                lifetimeOfferSeen
+            />,
         );
 
         expect(checked(/Weekly/)).toBe('true');
@@ -256,7 +334,7 @@ describe('Plans', () => {
             }
         };
 
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         await user.click(screen.getByRole('button', { name: 'Have a code?' }));
         await user.type(
@@ -307,7 +385,13 @@ describe('Plans', () => {
             }
         };
 
-        render(<Plans plans={founderOffers} processing={false} />);
+        render(
+            <Plans
+                plans={founderOffers}
+                processing={false}
+                lifetimeOfferSeen
+            />,
+        );
 
         expect(
             await screen.findByText('FOUNDER20 applied: €0 today.'),
@@ -330,7 +414,7 @@ describe('Plans', () => {
     it('keeps a way to log out', async () => {
         const user = userEvent.setup();
 
-        render(<Plans plans={offers} processing={false} />);
+        render(<Plans plans={offers} processing={false} lifetimeOfferSeen />);
 
         await user.click(screen.getByRole('button', { name: 'Log out' }));
 

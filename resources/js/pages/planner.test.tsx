@@ -18,12 +18,14 @@ import { memoryStorage } from '@/test/storage';
 import Planner from './planner';
 
 let props: {
-    auth: { user: { id: number } | null };
+    auth: { user: { id: number; name?: string } | null };
     saas: { enabled: boolean };
     mcp: { enabled: boolean };
     account: { hasAccess: boolean; plan: string | null } | null;
     canRegister: boolean;
+    notifications?: { enabled: boolean };
 };
+let flash: Record<string, unknown> = {};
 
 const visit = vi.fn();
 
@@ -51,7 +53,7 @@ vi.mock('@inertiajs/react', () => ({
             {children}
         </a>
     ),
-    usePage: () => ({ props }),
+    usePage: () => ({ props, flash }),
 }));
 
 const offers: Offers = {
@@ -68,6 +70,7 @@ beforeEach(() => {
         account: null,
         canRegister: true,
     };
+    flash = {};
     vi.stubGlobal('localStorage', memoryStorage());
     sessionStorage.clear();
     act(() => landingStore.reopen());
@@ -555,5 +558,81 @@ describe('A plan picked on the landing card', () => {
 
         expect(visit).not.toHaveBeenCalled();
         expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
+    });
+});
+
+describe('Celebration after a payment', () => {
+    const celebrationCard = () =>
+        screen.queryByRole('dialog', { name: "It's yours, Lucía!" });
+
+    beforeEach(() => {
+        props.auth.user = { id: 7, name: 'Lucía Pérez' };
+        props.account = { hasAccess: true, plan: 'monthly' };
+        props.notifications = { enabled: true };
+        flash = { celebration: { plan: 'monthly' } };
+    });
+
+    it('floats over the planner with the first name, the plan and the next step', () => {
+        render(<Planner />);
+
+        expect(celebrationCard()).not.toBeNull();
+        expect(
+            screen.queryByText(
+                'Your Monthly plan is active and your week now syncs with all your devices.',
+            ),
+        ).not.toBeNull();
+        expect(
+            screen.queryByText(
+                "Add a time to a task and we'll remind you 5 minutes before.",
+            ),
+        ).not.toBeNull();
+        expect(document.activeElement?.textContent).toBe('Go to my week');
+    });
+
+    it('leaves out the reminder tip without Web Push', () => {
+        props.notifications = { enabled: false };
+
+        render(<Planner />);
+
+        expect(celebrationCard()).not.toBeNull();
+        expect(screen.queryByText('Next step')).toBeNull();
+    });
+
+    it('closes with Go to my week', async () => {
+        const user = userEvent.setup();
+
+        render(<Planner />);
+        await user.click(screen.getByRole('button', { name: 'Go to my week' }));
+
+        expect(celebrationCard()).toBeNull();
+    });
+
+    it('names the Lifetime plan', () => {
+        flash = { celebration: { plan: 'lifetime' } };
+
+        render(<Planner />);
+
+        expect(
+            screen.queryByText(
+                'Your Lifetime plan is active and your week now syncs with all your devices.',
+            ),
+        ).not.toBeNull();
+    });
+
+    it('takes the turn of the MCP announcement', () => {
+        props.mcp.enabled = true;
+
+        render(<Planner />);
+
+        expect(celebrationCard()).not.toBeNull();
+        expect(mcpAnnouncementStore.isOpen()).toBe(false);
+    });
+
+    it('is not shown without the flash', () => {
+        flash = {};
+
+        render(<Planner />);
+
+        expect(celebrationCard()).toBeNull();
     });
 });
