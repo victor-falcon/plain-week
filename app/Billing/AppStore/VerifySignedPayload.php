@@ -193,11 +193,11 @@ final class VerifySignedPayload
                 $bytes = "\0".$bytes;
             }
 
-            return "\x02".chr(strlen($bytes)).$bytes;
+            return "\x02".pack('C', strlen($bytes)).$bytes;
         };
 
         $sequence = $integer(substr($raw, 0, 32)).$integer(substr($raw, 32));
 
-        return "\x30".chr(strlen($sequence)).$sequence;
+        return "\x30".pack('C', strlen($sequence)).$sequence;
     }
 }
