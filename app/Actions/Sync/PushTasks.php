@@ -2,6 +2,7 @@
 
 namespace App\Actions\Sync;
 
+use App\Billing\FreeTier;
 use App\Models\Task;
 use App\Models\TaskLabel;
 use App\Models\User;
@@ -21,18 +22,24 @@ class PushTasks
      * Label records ({@see TaskLabel}) follow the same last-write-wins rule, keyed by the user and the color, and take
      * their versions from the same block. They are not reported in `applied` (which lists task ids).
      *
+     * With `$limitNewTasks` (a free account on the app API, {@see FreeTier}), a record that would create a task once the
+     * week's limit is reached is not stored and goes to `limited`; the rest of the batch is applied as usual. The count
+     * is taken inside the transaction, after the version lock, so concurrent pushes cannot both take the last slot.
+     *
      * @param  list<array<string, mixed>>  $records  Validated wire records.
      * @param  list<array{color: string, name: string, updated_at: string}>  $labels  Validated label records.
-     * @return array{applied: list<string>, rejected: list<string>, cursor: int}
+     * @return array{applied: list<string>, rejected: list<string>, limited: list<string>, cursor: int}
      */
-    public function handle(User $user, array $records, SyncFormat $format, array $labels): array
+    public function handle(User $user, array $records, SyncFormat $format, array $labels, bool $limitNewTasks = false): array
     {
         $applied = [];
         $rejected = [];
+        $limited = [];
 
         if ($records !== [] || $labels !== []) {
-            DB::transaction(function () use ($user, $records, $labels, $format, &$applied, &$rejected) {
+            DB::transaction(function () use ($user, $records, $labels, $format, $limitNewTasks, &$applied, &$rejected, &$limited) {
                 $nextVersion = SyncVersions::reserve(count($records) + count($labels));
+                $allowance = $limitNewTasks ? FreeTier::remaining($user) : null;
 
                 /** @var array<string, Task> $stored */
                 $stored = Task::query()
@@ -55,6 +62,16 @@ class PushTasks
                         continue;
                     }
 
+                    if ($allowance !== null && $this->createsTask($record, $task)) {
+                        if ($allowance === 0) {
+                            $limited[] = $id;
+
+                            continue;
+                        }
+
+                        $allowance--;
+                    }
+
                     $task ??= new Task;
                     $task->fill($record);
                     $task->user_id = $user->id;
@@ -72,6 +89,7 @@ class PushTasks
         return [
             'applied' => array_values(array_unique($applied)),
             'rejected' => array_values(array_unique($rejected)),
+            'limited' => array_values(array_unique($limited)),
             'cursor' => max((int) $user->tasks()->max('version'), (int) $user->taskLabels()->max('version')),
         ];
     }
@@ -107,6 +125,17 @@ class PushTasks
             $label->version = $nextVersion++;
             $label->save();
         }
+    }
+
+    /**
+     * Whether applying the record makes the row a task the user created ({@see Task::startsCounting()}).
+     *
+     * @param  array<string, mixed>  $record
+     */
+    private function createsTask(array $record, ?Task $task): bool
+    {
+        // On a copy: a refused record must leave the stored row untouched for later records of the batch.
+        return ($task === null ? new Task : clone $task)->fill($record)->startsCounting();
     }
 
     /**

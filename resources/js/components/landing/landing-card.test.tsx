@@ -109,6 +109,38 @@ describe('LandingCard pricing', () => {
         ).toBeNull();
     });
 
+    it('shows Monthly only once its price exists, with Lifetime on its own row', () => {
+        offers = launchOffers;
+
+        render(<LandingCard />);
+        expect(
+            document.querySelector('[data-test="landing-plan-monthly"]'),
+        ).toBeNull();
+        cleanup();
+
+        offers = { ...launchOffers, monthly: { price: '€7.99' } };
+
+        render(<LandingCard />);
+
+        const monthly = within(
+            document.querySelector<HTMLElement>(
+                '[data-test="landing-plan-monthly"]',
+            )!,
+        );
+        expect(monthly.queryByText('€7.99')).not.toBeNull();
+        expect(monthly.queryByText('/ month')).not.toBeNull();
+        expect(
+            screen
+                .getByRole('link', { name: 'Choose monthly' })
+                .getAttribute('href'),
+        ).toBe('/register');
+        expect(
+            document
+                .querySelector('[data-test="landing-plan-lifetime"]')
+                ?.classList.contains('sm:col-span-2'),
+        ).toBe(true);
+    });
+
     it('also without a featured code in prices cached before it existed', () => {
         offers = {
             weekly: launchOffers.weekly,

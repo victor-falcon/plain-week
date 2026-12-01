@@ -70,10 +70,14 @@ function CurrentPlan({
         );
     }
 
-    if (plan === 'weekly') {
+    if (plan === 'weekly' || plan === 'monthly') {
         return (
             <>
-                <CardTitle>{t('settings.billing.weekly')}</CardTitle>
+                <CardTitle>
+                    {plan === 'monthly'
+                        ? t('settings.billing.monthly')
+                        : t('settings.billing.weekly')}
+                </CardTitle>
                 <CardDescription>
                     {subscription?.cancelled
                         ? t('settings.billing.cancelled', {
@@ -83,7 +87,9 @@ function CurrentPlan({
                           ? t('settings.billing.renewsOn', {
                                 date: formatDate(subscription.renewsAt),
                             })
-                          : t('settings.billing.renewsWeekly')}
+                          : plan === 'monthly'
+                            ? t('settings.billing.renewsMonthly')
+                            : t('settings.billing.renewsWeekly')}
                 </CardDescription>
             </>
         );
@@ -157,7 +163,7 @@ export default function Billing({
                     </CardFooter>
                 </Card>
 
-                {plan === 'weekly' && lifetimeOffer && (
+                {(plan === 'weekly' || plan === 'monthly') && lifetimeOffer && (
                     <Card data-test="upgrade-lifetime">
                         <CardHeader>
                             <CardTitle>

@@ -63,7 +63,7 @@ class PromotionCodes
 
     /**
      * The promotion code in `saas.featured_promotion_code`, while anyone new
-     * can use it, with the first plan it applies to (Lifetime, then Weekly)
+     * can use it, with the first plan it applies to (Lifetime, Monthly, then Weekly)
      * and that plan's price with it. Null when none is set, or it cannot be
      * used (unknown, inactive, expired, used up, made for one customer) or
      * Stripe could not be asked: the landing then shows the plain prices.
@@ -123,8 +123,13 @@ class PromotionCodes
             return null;
         }
 
-        foreach ([Plan::Lifetime, Plan::Weekly] as $plan) {
-            $price = $this->catalog->price($plan);
+        foreach ([Plan::Lifetime, Plan::Monthly, Plan::Weekly] as $plan) {
+            // Monthly is optional: skipped until its price exists.
+            $price = $this->catalog->find($plan);
+
+            if ($price === null) {
+                continue;
+            }
 
             // No customer: a code made for one customer is never shown to everyone.
             if ($this->usable($promotionCode, $coupon, $price, null)) {

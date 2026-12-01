@@ -50,7 +50,7 @@ export type Mcp = {
     enabled: boolean;
 };
 
-export type Plan = 'weekly' | 'lifetime';
+export type Plan = 'weekly' | 'monthly' | 'lifetime';
 
 /** The signed-in account's entitlement. `hasAccess` is always true when SaaS mode is off. */
 export type Account = {

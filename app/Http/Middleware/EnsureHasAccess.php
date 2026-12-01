@@ -9,8 +9,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * In SaaS mode a signed-in user without a paid plan gets the paywall: JSON
- * requests (sync, the app API) a `402 Payment Required`, pages a redirect. Guests and
- * self-hosted instances pass through.
+ * requests (the web sync) a `402 Payment Required`, pages a redirect. Guests and
+ * self-hosted instances pass through. The app API's sync does not use it: free
+ * accounts sync there with a weekly limit (`App\Billing\FreeTier`).
  */
 class EnsureHasAccess
 {

@@ -35,6 +35,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable $updated_at
  * @property CarbonImmutable|null $deleted_at
  * @property int $version
+ * @property CarbonImmutable|null $counted_at Server time the row first became a task the user created ({@see startsCounting()}).
  *
  * @phpstan-import-type TaskRecord from PlannerItem
  */
@@ -52,6 +53,34 @@ class Task extends Model
     public $timestamps = false;
 
     protected $keyType = 'string';
+
+    /**
+     * Server-only: never part of the wire record.
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['counted_at'];
+
+    protected static function booted(): void
+    {
+        // Every write path stamps it (sync, server-side changes), so a row that started counting while the account
+        // had a plan never counts again once it has none.
+        static::saving(function (Task $task) {
+            if ($task->startsCounting()) {
+                $task->counted_at = CarbonImmutable::now();
+            }
+        });
+    }
+
+    /**
+     * Whether saving the row as it is now makes it a task the user created, for the free tier's weekly count: it was
+     * never counted and is live (not a tombstone) and standalone (not an exception row of a series). A new series
+     * counts once, like any task; its exceptions never do.
+     */
+    public function startsCounting(): bool
+    {
+        return $this->counted_at === null && $this->deleted_at === null && $this->series_id === null;
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -72,6 +101,7 @@ class Task extends Model
             'updated_at' => UtcMillisDateTime::class,
             'deleted_at' => UtcMillisDateTime::class,
             'version' => 'integer',
+            'counted_at' => 'immutable_datetime',
         ];
     }
 

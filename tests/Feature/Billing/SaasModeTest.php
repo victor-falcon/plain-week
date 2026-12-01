@@ -77,6 +77,7 @@ describe('SaaS mode on', function () {
             ->assertOk()
             ->assertExactJson(['plans' => [
                 'weekly' => ['price' => '€2.99'],
+                'monthly' => null,
                 'lifetime' => ['price' => '€16', 'regularPrice' => '€64', 'discountPercent' => 75],
                 'featured' => null,
                 'soldOut' => null,

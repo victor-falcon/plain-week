@@ -5,6 +5,7 @@ namespace App\Billing;
 use Illuminate\Support\Facades\Cache;
 use Laravel\Cashier\Cashier;
 use RuntimeException;
+use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Price;
 
@@ -16,6 +17,10 @@ class StripeCatalog
 {
     private const TTL_SECONDS = 3600;
 
+    private const RETRY_SECONDS = 60;
+
+    private const UNREACHABLE_KEY = 'saas.price.unreachable';
+
     public function priceId(Plan $plan): string
     {
         return $this->price($plan)['id'];
@@ -26,15 +31,60 @@ class StripeCatalog
      */
     public function price(Plan $plan): array
     {
+        return $this->find($plan) ?? throw new RuntimeException("No active Stripe price has the lookup key [{$plan->lookupKey()}].");
+    }
+
+    /**
+     * Whether the plan can be sold: its price exists in Stripe. Monthly is optional, so production keeps working before
+     * its price is created; it shows up within the cache time once it is.
+     */
+    public function offers(Plan $plan): bool
+    {
+        return $this->find($plan) !== null;
+    }
+
+    /**
+     * The subscription plan a Stripe price belongs to: Monthly when it is the monthly price, otherwise Weekly (the
+     * only other subscription). Never fails: while Stripe cannot be asked, it answers Weekly.
+     */
+    public function subscriptionPlan(?string $priceId): Plan
+    {
+        // Called on every page of a subscriber: after a failure, wait a minute before asking Stripe again.
+        if ($priceId === null || Cache::has(self::UNREACHABLE_KEY)) {
+            return Plan::Weekly;
+        }
+
+        try {
+            $monthly = $this->find(Plan::Monthly);
+        } catch (ApiErrorException $e) {
+            report($e);
+            Cache::put(self::UNREACHABLE_KEY, true, self::RETRY_SECONDS);
+
+            return Plan::Weekly;
+        }
+
+        return $monthly !== null && $monthly['id'] === $priceId ? Plan::Monthly : Plan::Weekly;
+    }
+
+    /**
+     * The plan's active price, or null when Stripe has none with its lookup key. Both answers are cached, so a
+     * missing (optional) price does not call Stripe on every visit.
+     *
+     * @return array{id: string, amount: int, currency: string, product: string}|null
+     *
+     * @throws ApiErrorException
+     */
+    public function find(Plan $plan): ?array
+    {
         $key = $plan->lookupKey();
 
-        /** @var array{id: string, amount: int, currency: string, product: string}|null $price */
-        // v2: the entries also hold the product (for promotion codes); older ones lack it.
-        $price = Cache::remember("saas.price.v2.{$key}", self::TTL_SECONDS, function () use ($key) {
+        /** @var array{id: string, amount: int, currency: string, product: string}|false $price */
+        // v3: a missing price is cached as `false`; v2 entries only held found prices.
+        $price = Cache::remember("saas.price.v3.{$key}", self::TTL_SECONDS, function () use ($key) {
             /** @var Price|null $price */
             $price = Cashier::stripe()->prices->all(['lookup_keys' => [$key], 'active' => true, 'limit' => 1])->first();
 
-            return $price === null ? null : [
+            return $price === null ? false : [
                 'id' => $price->id,
                 'amount' => (int) $price->unit_amount,
                 'currency' => $price->currency,
@@ -42,11 +92,7 @@ class StripeCatalog
             ];
         });
 
-        if ($price === null) {
-            throw new RuntimeException("No active Stripe price has the lookup key [{$key}].");
-        }
-
-        return $price;
+        return $price === false ? null : $price;
     }
 
     /**

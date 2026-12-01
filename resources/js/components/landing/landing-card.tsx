@@ -278,6 +278,7 @@ function PlanCard({
     badge,
     featured,
     soldOut,
+    className,
 }: {
     plan: Plan;
     name: string;
@@ -291,6 +292,7 @@ function PlanCard({
     featured?: FeaturedCode;
     /** A code that has run out, shown after the featured one. */
     soldOut?: SoldOutCode;
+    className?: string;
 }) {
     const highlighted = plan === 'lifetime';
     // Sign-up closed (REGISTRATION_ENABLED=false): the plans are shown without a way in.
@@ -304,6 +306,7 @@ function PlanCard({
                 highlighted
                     ? 'border-2 border-foreground'
                     : 'border-[1.5px] border-border',
+                className,
             )}
         >
             {badge && (
@@ -370,6 +373,8 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
     const lifetime = known?.lifetime;
     const code = known?.featured ?? undefined;
     const weeklyCode = code?.plan === 'weekly' ? code : undefined;
+    const monthly = known?.monthly ?? undefined;
+    const monthlyCode = code?.plan === 'monthly' ? code : undefined;
     const lifetimeCode = code?.plan === 'lifetime' ? code : undefined;
     // The code replaces the launch discount, so it is compared to the regular price.
     const lifetimeWithoutCode = lifetime?.regularPrice ?? lifetime?.price;
@@ -407,6 +412,29 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                     action={t('landing.chooseWeekly')}
                     featured={weeklyCode}
                 />
+                {/* Only once its price exists in Stripe; Lifetime then takes the full row below. */}
+                {monthly && (
+                    <PlanCard
+                        plan="monthly"
+                        name={t('billing.monthly')}
+                        price={monthlyCode?.price ?? monthly.price}
+                        priceNote={
+                            monthlyCode ? (
+                                <StruckPrice
+                                    label={t('billing.withoutTheCode')}
+                                    price={monthly.price}
+                                />
+                            ) : (
+                                <span className="text-sm text-muted-foreground">
+                                    {t('landing.perMonthShort')}
+                                </span>
+                            )
+                        }
+                        note={t('billing.monthlyNote')}
+                        action={t('landing.chooseMonthly')}
+                        featured={monthlyCode}
+                    />
+                )}
                 <PlanCard
                     plan="lifetime"
                     name={t('billing.lifetime')}
@@ -439,6 +467,7 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                     badge={known ? lifetimeBadge(known) : undefined}
                     featured={lifetimeCode}
                     soldOut={known?.soldOut ?? undefined}
+                    className={monthly ? 'sm:col-span-2' : undefined}
                 />
             </div>
             <p className="text-xs text-muted-foreground">

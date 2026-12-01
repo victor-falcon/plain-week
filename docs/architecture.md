@@ -39,8 +39,9 @@ Same shape on the client and on the wire. Keys are `snake_case` both on the wire
 | `updated_at`      | ISO-8601 string (UTC, ms)                                                                                                                              | Set by the client on every change; drives last-write-wins                              |
 | `deleted_at`      | ISO-8601 string \| `null`                                                                                                                              | Soft delete (tombstone). Never hard-delete through sync                                |
 
-Server-only columns: `user_id` (foreign key) and `version` (unsigned bigint, monotonically increasing, assigned on every
-accepted write).
+Server-only columns: `user_id` (foreign key), `version` (unsigned bigint, monotonically increasing, assigned on every
+accepted write) and `counted_at` (server time at which the row first became a live, standalone task; it drives the
+free tier's weekly count, see [saas.md](./saas.md#free-accounts-on-the-app-api)).
 
 ## Data model: TaskLabel
 
@@ -107,6 +108,7 @@ The server treats the three fields as plain synced columns (same LWW, same push/
 
 Web routes with session auth and CSRF, JSON in and out. All require authentication; guests get `401`. In SaaS mode an
 account without a paid plan gets `402 Payment Required` ([saas.md](./saas.md)); a self-hosted instance never sends it.
+On the [App API](#app-api) the same account syncs instead, as a free account with a weekly limit on new tasks.
 Each user may send 120 sync requests a minute (`throttle:sync`, shared with the app API), then `429`. Token clients
 (native apps) use the same contract under `/api/v1/sync/*`, see [App API](#app-api).
 
@@ -140,7 +142,9 @@ Labels follow the same last-write-wins rule, keyed by the user and `color`, and 
 as the tasks of the push. They are never rejected and are not listed in `applied` or `rejected` (which hold task ids).
 
 Response `200`: `{ "applied": [ids], "rejected": [ids], "cursor": <max version for this user, tasks and labels> }`.
-Validation errors return `422` in Laravel's standard shape.
+Validation errors return `422` in Laravel's standard shape. A free account on the App API (SaaS mode, no plan) also
+gets `limited` (new tasks refused by its weekly limit, not stored) and `free` (its count); see
+[Free accounts](./saas.md#free-accounts-on-the-app-api).
 
 ### `GET /sync/pull?cursor=<int, default 0>&limit=<int 1–1000, default 500>`
 
@@ -1453,7 +1457,7 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
 
 | Route                        | Name                 | What                                                                                                               |
 | ---------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/v1/me`             | `api.me`             | `{ user, account: { hasAccess, plan } }`, also without a plan, so an app can show a paywall                        |
+| `GET /api/v1/me`             | `api.me`             | `{ user, account: { hasAccess, plan, free } }`, also without a plan, so an app can show a paywall                  |
 | `DELETE /api/v1/me`          | `api.me.destroy`     | Deletes the account like Settings › Profile ([Account deletion](#account-deletion)); `204`. Native app tokens only |
 | `POST /api/v1/sync/push`     | `api.sync.push`      | [`POST /sync/push`](#post-syncpush), the same `SyncController@push`                                                |
 | `GET /api/v1/sync/pull`      | `api.sync.pull`      | [`GET /sync/pull`](#get-syncpullcursorint-default-0limitint-11000-default-500), the same `SyncController@pull`     |
@@ -1471,8 +1475,16 @@ Passport Bearer tokens as the [MCP server](#mcp-server) through `auth:api` and s
   (`App\Auth\LoginHint`, read from the intended URL; anything but a valid email is ignored). Or, with the client it
   registered, the app trades an Apple or Google ID token for the same tokens ([Native sign-in](#native-sign-in)).
 - **Sync.** The exact web contract: validation, last-write-wins, cursor, `X-Sync-Format`, `X-Timezone`
-  (`RememberTimezone`), the 500-record batches and the raw strings (no trimming, no empty-to-null). In SaaS mode an
-  account without a plan gets `402` (`EnsureHasAccess`, which never redirects a request without a session).
+  (`RememberTimezone`), the 500-record batches and the raw strings (no trimming, no empty-to-null). One difference, in
+  SaaS mode only: an account without a plan is not refused (the web sync answers it `402`) but syncs as a **free
+  account**: a push may create at most 50 new tasks per ISO week in the user's time zone. A record over the limit is
+  not stored and is listed in the response's `limited` (the error code `free_limit`); the rest of the batch is applied
+  as usual, and edits, completions, deletes, tombstones, exception rows and labels always pass. The response then also
+  carries `free: { weeklyLimit, createdThisWeek, resetsAt }`. The rules (what counts, a series counts as one) are in
+  [saas.md](./saas.md#free-accounts-on-the-app-api).
+- **Plan.** `account.plan` is `weekly`, `monthly`, `lifetime` or `null`. `account.free` is the free account's weekly
+  count (`{ weeklyLimit: 50, createdThisWeek, resetsAt }`, `resetsAt` the next Monday 00:00 in the user's time zone, as
+  UTC) and `null` for an account with a plan or on a self-hosted instance.
 - **Errors** are always JSON. Without a valid token the answer is `401` with
   `WWW-Authenticate: Bearer realm="plain-week", resource_metadata="<APP_URL>/.well-known/oauth-protected-resource/api/v1"`
   (`AddResourceMetadataHeader`); that metadata names `<APP_URL>/api/v1` as the resource and the instance as its

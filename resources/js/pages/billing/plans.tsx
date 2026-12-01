@@ -121,10 +121,17 @@ function PlanOption({
  * go but Checkout or logging out. Guests never see it.
  */
 export default function Plans({ plans, processing }: Props) {
-    // A plan picked on the landing card before signing up comes preselected.
-    const [plan, setPlan] = useState<Plan>(() => chosenPlan() ?? 'lifetime');
+    const { lifetime, weekly, monthly, featured } = plans;
+    // A plan picked on the landing card before signing up comes preselected (unless it is no longer offered).
+    const [plan, setPlan] = useState<Plan>(() => {
+        const chosen = chosenPlan();
+
+        return chosen && (chosen !== 'monthly' || monthly)
+            ? chosen
+            : 'lifetime';
+    });
     const { start, pending } = useCheckout();
-    const { lifetime, weekly, featured } = plans;
+    const planPrice = (plan === 'monthly' ? monthly : plans[plan])?.price;
     const promotion = usePromotionCode();
     const logOut = useLogout();
     const applied = promotion.appliedTo(plan);
@@ -226,6 +233,15 @@ export default function Plans({ plans, processing }: Props) {
                         }
                         badge={lifetimeBadge(plans)}
                     />
+                    {monthly && (
+                        <PlanOption
+                            value="monthly"
+                            name={t('billing.monthly')}
+                            note={t('billing.monthlyNote')}
+                            price={monthly.price}
+                            priceNote={t('billing.perMonth')}
+                        />
+                    )}
                     <PlanOption
                         value="weekly"
                         name={t('billing.weekly')}
@@ -247,11 +263,11 @@ export default function Plans({ plans, processing }: Props) {
                                 <span className="sr-only">
                                     {t('billing.withoutTheCode')}{' '}
                                 </span>
-                                {plans[plan].price}
+                                {planPrice}
                             </span>
                         )}
                         <span className="font-bold" data-test="due-today">
-                            {applied?.price ?? plans[plan].price}
+                            {applied?.price ?? planPrice}
                         </span>
                     </span>
                 </div>

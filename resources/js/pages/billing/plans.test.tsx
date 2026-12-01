@@ -160,6 +160,49 @@ describe('Plans', () => {
         });
     });
 
+    it('offers Monthly only once its price exists', async () => {
+        const user = userEvent.setup();
+
+        render(<Plans plans={launchOffers} processing={false} />);
+        expect(screen.queryByRole('radio', { name: /Monthly/ })).toBeNull();
+        cleanup();
+
+        render(
+            <Plans
+                plans={{ ...launchOffers, monthly: { price: '€7.99' } }}
+                processing={false}
+            />,
+        );
+
+        await user.click(screen.getByRole('radio', { name: /Monthly/ }));
+
+        expect(screen.queryByText('per month')).not.toBeNull();
+        expect(
+            document.querySelector('[data-test="due-today"]')?.textContent,
+        ).toBe('€7.99');
+
+        await user.click(
+            screen.getByRole('button', { name: 'Continue to payment' }),
+        );
+
+        expect(start).toHaveBeenCalledWith('monthly', {
+            code: undefined,
+            onError: expect.any(Function),
+        });
+    });
+
+    it('falls back to lifetime when the plan picked on the landing card is no longer offered', () => {
+        sessionStorage.setItem('plain-week.chosen-plan', 'monthly');
+
+        render(<Plans plans={launchOffers} processing={false} />);
+
+        expect(
+            screen
+                .getByRole('radio', { name: /Lifetime/ })
+                .getAttribute('aria-checked'),
+        ).toBe('true');
+    });
+
     it('shows the full price without a badge when there is no launch offer', () => {
         render(
             <Plans

@@ -41,6 +41,9 @@ export const landing = {
     /** After the weekly price: "$3 / week". */
     'landing.perWeekShort': '/ week',
     'landing.chooseWeekly': 'Choose weekly',
+    /** After the monthly price: "$8 / month". */
+    'landing.perMonthShort': '/ month',
+    'landing.chooseMonthly': 'Choose monthly',
     'landing.getLifetime': 'Get lifetime',
     'landing.pricesIncludeVat': 'Prices include VAT.',
     'landing.selfHostTitle': 'Prefer your own server?',
@@ -54,9 +57,9 @@ export const landing = {
     'landing.questionPay': 'What exactly do I pay for?',
     'landing.answerPay':
         'Sync: your planner on every device, backed up on our server. The planner itself is the same for everyone.',
-    'landing.questionCancel': 'Can I cancel the weekly plan?',
+    'landing.questionCancel': 'Can I cancel a subscription?',
     'landing.answerCancel':
-        'Anytime, from Settings › Billing. You keep sync until the end of the week you paid for.',
+        'Anytime, from Settings › Billing. You keep sync until the end of the week or month you paid for.',
     'landing.questionData': 'Where is my data stored?',
     'landing.answerData':
         'On your device first. With an account, also on our server in the EU. Export it as JSON whenever you like.',

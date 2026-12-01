@@ -43,7 +43,7 @@ class StartCheckout
 
         $priceId = $this->catalog->priceId($plan);
 
-        if ($plan === Plan::Weekly) {
+        if ($plan->isSubscription()) {
             return $user->newSubscription('default', $priceId)
                 ->collectTaxIds()
                 ->withPromotionCode($promotionCodeId)

@@ -1,6 +1,5 @@
 <?php
 
-use App\Actions\Sync\SyncFormat;
 use App\Models\Task;
 use App\Models\User;
 use App\Providers\AppServiceProvider;
@@ -19,25 +18,6 @@ beforeEach(function () {
 });
 
 const APP_CALLBACK = 'plainweek://oauth/callback';
-
-/**
- * Bearer headers for the app API, with the sync format header the web client sends.
- *
- * @return array<string, string>
- */
-function apiAuth(string $token, ?SyncFormat $format = SyncFormat::DailyRules): array
-{
-    // Each request authenticates on its own, like separate app requests: the guard must not keep the last user.
-    app('auth')->forgetGuards();
-
-    $headers = ['Authorization' => "Bearer {$token}"];
-
-    if ($format !== null) {
-        $headers[SyncFormat::HEADER] = (string) $format->value;
-    }
-
-    return $headers;
-}
 
 /**
  * The OAuth flow a native app goes through: it registers itself with its `plainweek://` redirect, the user approves
@@ -117,7 +97,7 @@ test('/me returns the account and its entitlement', function (string $kind) {
         ->assertJsonPath('user.id', $user->id)
         ->assertJsonPath('user.email', 'ada@example.com')
         ->assertJsonMissingPath('user.password')
-        ->assertJsonPath('account', ['hasAccess' => true, 'plan' => null]);
+        ->assertJsonPath('account', ['hasAccess' => true, 'plan' => null, 'free' => null]);
 })->with('tokens');
 
 test('push and pull work with a token, unchanged from the web sync', function (string $kind) {
@@ -208,10 +188,7 @@ test('a session cookie never authenticates the API', function () {
 
 test('a request that does not ask for JSON still gets JSON errors, never a redirect', function () {
     $this->get(route('api.me'))->assertUnauthorized()->assertJson(['message' => 'Unauthenticated.']);
-
-    enableSaas();
-    $token = personalToken(User::factory()->create());
-    $this->get(route('api.sync.pull'), ['Authorization' => "Bearer {$token}"])->assertPaymentRequired();
+    $this->post(route('api.sync.push'), [], ['Authorization' => 'Bearer not-a-token'])->assertUnauthorized();
 });
 
 test('a revoked token gets 401', function () {
@@ -245,23 +222,26 @@ test('the OAuth app and the personal token are listed in Settings › Agents & a
             ->where('oauthApps.0.name', 'Plain Week for Mac'));
 });
 
-test('in SaaS mode an account without a plan gets 402 on sync, but /me works', function () {
+test('in SaaS mode an account without a plan syncs over the API as a free account', function () {
     enableSaas();
     $token = personalToken(User::factory()->create());
 
     $this->getJson(route('api.me'), apiAuth($token))
         ->assertOk()
-        ->assertJsonPath('account', ['hasAccess' => false, 'plan' => null]);
+        ->assertJsonPath('account.hasAccess', false)
+        ->assertJsonPath('account.plan', null)
+        ->assertJsonPath('account.free.weeklyLimit', 50)
+        ->assertJsonPath('account.free.createdThisWeek', 0);
 
-    $this->postJson(route('api.sync.push'), ['tasks' => []], apiAuth($token))->assertPaymentRequired();
-    $this->getJson(route('api.sync.pull'), apiAuth($token))->assertPaymentRequired();
+    $this->postJson(route('api.sync.push'), ['tasks' => []], apiAuth($token))->assertOk();
+    $this->getJson(route('api.sync.pull'), apiAuth($token))->assertOk();
 });
 
 test('in SaaS mode a subscriber syncs over the API', function () {
     enableSaas();
     $token = personalToken(weeklySubscriber());
 
-    $this->getJson(route('api.me'), apiAuth($token))->assertJsonPath('account', ['hasAccess' => true, 'plan' => 'weekly']);
+    $this->getJson(route('api.me'), apiAuth($token))->assertJsonPath('account', ['hasAccess' => true, 'plan' => 'weekly', 'free' => null]);
     $this->getJson(route('api.sync.pull'), apiAuth($token))->assertOk();
 });
 
