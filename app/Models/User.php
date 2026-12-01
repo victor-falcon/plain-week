@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Billing\FreeTier;
 use App\Billing\Plan;
 use App\Billing\StripeCatalog;
 use App\Enums\ReferralSource;
@@ -49,7 +50,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $oidc_sub
  */
 #[Fillable(['name', 'email', 'password', 'referral_source', 'locale'])]
-#[Hidden(['password', 'oidc_issuer', 'oidc_sub', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'stripe_id', 'pm_type', 'pm_last_four', 'lifetime_payment_id'])]
+#[Hidden(['storePurchases', 'password', 'oidc_issuer', 'oidc_sub', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'stripe_id', 'pm_type', 'pm_last_four', 'lifetime_payment_id'])]
 class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail, OAuthenticatable, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -132,6 +133,14 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * @return HasMany<StorePurchase, $this>
+     */
+    public function storePurchases(): HasMany
+    {
+        return $this->hasMany(StorePurchase::class);
+    }
+
+    /**
      * @return HasOne<GoogleCalendarConnection, $this>
      */
     public function googleCalendarConnection(): HasOne
@@ -159,7 +168,8 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
 
     /**
      * Whether the account may use account features (sync). Always true on a
-     * self-hosted instance; in SaaS mode it needs a paid plan.
+     * self-hosted instance; in SaaS mode it needs a paid plan, bought on the web
+     * (Stripe) or in a native app's store.
      */
     public function hasAccess(): bool
     {
@@ -182,18 +192,38 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The entitlement the native apps show (`GET /api/v1/me`, a store purchase): {@see self::accountSummary()} plus
+     * `free`, the weekly limit of a free account (SaaS mode, no plan), null otherwise.
+     *
+     * @return array{hasAccess: bool, plan: string|null, free: array{weeklyLimit: int, createdThisWeek: int, resetsAt: string}|null}
+     */
+    public function appAccountSummary(): array
+    {
+        return [
+            ...$this->accountSummary(),
+            'free' => FreeTier::appliesTo($this) ? FreeTier::summary($this) : null,
+        ];
+    }
+
+    /**
      * The plan that gives access in SaaS mode (null when it is off): lifetime
-     * wins over a subscription that is active or cancelled but still in its
-     * paid period. Weekly and Monthly are the same `default` subscription on
+     * (bought on the web or in a store) wins, then a Stripe subscription that is
+     * active or cancelled but still in its paid period, then a store
+     * subscription. Weekly and Monthly are the same `default` subscription on
      * different prices, told apart by the price.
      */
     public function plan(): ?Plan
     {
+        if (! config('saas.enabled')) {
+            return null;
+        }
+
+        $storePlan = $this->storePlan();
+
         return match (true) {
-            ! config('saas.enabled') => null,
-            $this->hasLifetime() => Plan::Lifetime,
+            $this->hasLifetime(), $storePlan === Plan::Lifetime => Plan::Lifetime,
             $this->subscribed('default') => app(StripeCatalog::class)->subscriptionPlan($this->subscription('default')?->stripe_price),
-            default => null,
+            default => $storePlan,
         };
     }
 
@@ -203,7 +233,21 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      */
     private function hasPaidPlan(): bool
     {
-        return $this->hasLifetime() || $this->subscribed('default');
+        return $this->hasLifetime() || $this->subscribed('default') || $this->storePlan() !== null;
+    }
+
+    /**
+     * The plan given by the store purchases that grant access now (lifetime first, then the subscription that runs
+     * longest), or null. Reads the loaded `storePurchases` relation: unset it after writing one.
+     */
+    public function storePlan(): ?Plan
+    {
+        // Lifetime has no end, so it sorts first.
+        return $this->storePurchases
+            ->filter(fn (StorePurchase $purchase) => $purchase->grantsAccess())
+            ->sortByDesc(fn (StorePurchase $purchase) => $purchase->expires_at?->getTimestamp() ?? PHP_INT_MAX)
+            ->first()
+            ?->plan();
     }
 
     public function hasLifetime(): bool

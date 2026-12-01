@@ -63,8 +63,15 @@ class BillingController extends Controller
         // A subscription that has not ended (even unpaid) is fixed in the portal, never doubled.
         $subscription = $user->subscription('default');
 
-        // Switching between Weekly and Monthly happens in the portal too.
-        if ($user->hasLifetime() || ($plan->isSubscription() && $subscription !== null && ! $subscription->ended())) {
+        // Switching between Weekly and Monthly happens in the portal too. A plan bought in a native app's store counts:
+        // lifetime there is never bought twice, and its subscription is never doubled with a Stripe one.
+        $storePlan = $user->storePlan();
+
+        if (
+            $user->hasLifetime()
+            || $storePlan === Plan::Lifetime
+            || ($plan->isSubscription() && (($subscription !== null && ! $subscription->ended()) || $storePlan !== null))
+        ) {
             if ($this->wantsPlainJson($request)) {
                 return response()->json(['message' => __('You already have this plan.')], 409);
             }

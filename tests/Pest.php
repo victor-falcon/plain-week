@@ -2,12 +2,14 @@
 
 use App\Actions\Sync\SyncFormat;
 use App\Agents\AgentAccess;
+use App\Billing\GooglePlay\GooglePlayApi;
 use App\Models\TaskLabel;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Facades\Socialite;
+use Tests\Support\FakeGooglePlay;
 use Tests\Support\FakeStripe;
 use Tests\TestCase;
 
@@ -423,4 +425,41 @@ function idpKey(string $kid = 'key-1'): array
     }
 
     return $keys[$kid];
+}
+
+/**
+ * Google Play configured (a service account key, the package and the RTDN token `rtdn-secret`), with a fake API.
+ */
+function useGooglePlay(): FakeGooglePlay
+{
+    config([
+        'services.google_play.package_name' => 'com.victorfalcon.plainweek',
+        'services.google_play.service_account_json' => json_encode([
+            'type' => 'service_account',
+            'client_email' => 'play@plain-week.iam.gserviceaccount.com',
+            'private_key' => "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n",
+            'token_uri' => 'https://oauth2.googleapis.com/token',
+        ]),
+        'services.google_play.rtdn_token' => 'rtdn-secret',
+    ]);
+
+    $fake = new FakeGooglePlay;
+    app()->instance(GooglePlayApi::class, $fake);
+
+    return $fake;
+}
+
+/**
+ * Posts a real-time developer notification the way a Pub/Sub push subscription does.
+ *
+ * @param  array<string, mixed>  $notification  e.g. `['subscriptionNotification' => [...]]`
+ */
+function playNotification(array $notification, ?string $token = 'rtdn-secret'): TestResponse
+{
+    $data = ['version' => '1.0', 'packageName' => 'com.victorfalcon.plainweek', 'eventTimeMillis' => '1764590400000', ...$notification];
+
+    return test()->postJson('/google-play/rtdn'.($token === null ? '' : '?token='.$token), [
+        'message' => ['data' => base64_encode((string) json_encode($data)), 'messageId' => '136969346945', 'publishTime' => '2026-12-01T12:00:00Z'],
+        'subscription' => 'projects/plain-week/subscriptions/play-rtdn',
+    ]);
 }

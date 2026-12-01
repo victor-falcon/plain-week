@@ -47,9 +47,10 @@ Registration (`App\Actions\Fortify\CreateNewUser`) stores two extra columns on `
 ## Entitlement
 
 `User::hasAccess()` is the single check: always `true` with SaaS mode off; otherwise the account has lifetime access
-(`users.lifetime_purchased_at` set) or a `default` subscription that Cashier considers valid (active, or cancelled but
-still in its paid period). `User::plan()` returns `Plan::Lifetime`, `Plan::Monthly`, `Plan::Weekly` or `null`;
-lifetime wins. Weekly and Monthly are one subscription type, so `plan()` tells them apart by the subscription's price:
+(`users.lifetime_purchased_at` set), a `default` subscription that Cashier considers valid (active, or cancelled but
+still in its paid period), or a [store purchase](#google-play) that gives access. `User::plan()` returns
+`Plan::Lifetime`, `Plan::Monthly`, `Plan::Weekly` or `null`: lifetime wins (bought on the web or in a store), then the
+Stripe subscription, then a store subscription. Weekly and Monthly are one subscription type, so `plan()` tells them apart by the subscription's price:
 `StripeCatalog::subscriptionPlan()` answers Monthly when that price bills every month, Weekly otherwise. It goes by the
 interval, not by the current `plainweek_monthly` price, so subscribers on a replaced or archived price keep their plan;
 a price's interval never changes, so it is asked once and cached for good. While Stripe cannot be reached it answers
@@ -139,17 +140,19 @@ as it was).
 
 All behind `EnsureSaasEnabled` (`404` when SaaS mode is off), in `routes/billing.php` and `bootstrap/app.php`:
 
-| Route                                 | Name                     | Notes                                                                                                                                                |
-| ------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /plans`                          | `billing.plans`          | `auth`. The paywall (Inertia `billing/plans`, a card over the planner); `?processing=1` polls until a pending payment is confirmed. JSON: prices     |
-| `GET\|POST /billing/checkout/{plan}`  | `billing.checkout`       | `auth`, `weekly`, `monthly` or `lifetime`. Inertia: external redirect to Checkout; plain JSON: `{ url }` (`409` if already owned)                    |
-| `POST /billing/promotion-code/{plan}` | `billing.promotion-code` | `auth`. Checks a promotion code for a plan: `{ code, price }` with the price it gives, or `422`                                                      |
-| `GET /billing/success`                | `billing.success`        | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` or `/plans?processing=1`                                      |
-| `GET /billing/portal`                 | `billing.portal`         | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                                   |
-| `GET /settings/billing`               | `billing.edit`           | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                        |
-| `GET /billing/prices`                 | `billing.prices`         | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour; `monthly` is `null` without its price) and the featured code |
-| `GET /terms`, `GET /privacy`          | `legal.*`                | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                                  |
-| `POST /stripe/webhook`                | `cashier.webhook`        | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
+| Route                                 | Name                      | Notes                                                                                                                                                |
+| ------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /plans`                          | `billing.plans`           | `auth`. The paywall (Inertia `billing/plans`, a card over the planner); `?processing=1` polls until a pending payment is confirmed. JSON: prices     |
+| `GET\|POST /billing/checkout/{plan}`  | `billing.checkout`        | `auth`, `weekly`, `monthly` or `lifetime`. Inertia: external redirect to Checkout; plain JSON: `{ url }` (`409` if already owned)                    |
+| `POST /billing/promotion-code/{plan}` | `billing.promotion-code`  | `auth`. Checks a promotion code for a plan: `{ code, price }` with the price it gives, or `422`                                                      |
+| `GET /billing/success`                | `billing.success`         | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` or `/plans?processing=1`                                      |
+| `GET /billing/portal`                 | `billing.portal`          | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                                   |
+| `GET /settings/billing`               | `billing.edit`            | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                        |
+| `GET /billing/prices`                 | `billing.prices`          | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour; `monthly` is `null` without its price) and the featured code |
+| `GET /terms`, `GET /privacy`          | `legal.*`                 | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                                  |
+| `POST /stripe/webhook`                | `cashier.webhook`         | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
+| `POST /api/v1/billing/google-play`    | `api.billing.google-play` | App API (`auth:api`, `throttle:api`). Verifies a Google Play purchase; see [Google Play](#google-play)                                               |
+| `POST /google-play/rtdn`              | `google-play.rtdn`        | Outside the web group, `?token=` checked against `GOOGLE_PLAY_RTDN_TOKEN`. Google Play real-time developer notifications                             |
 
 `GET` on the checkout route lets a guest pick a plan before having an account: `auth` stores it as the intended URL,
 and Fortify sends the user back to it after logging in or registering.
@@ -251,6 +254,114 @@ lost disputes and a second lifetime payment (refund it in the Dashboard; the las
 The webhook refuses every event (`503`) while `STRIPE_WEBHOOK_SECRET` is empty, since Cashier would otherwise skip
 the signature check.
 
+## Google Play
+
+The Android app (plain-week-apps) sells the same three plans with Play Billing: the subscription products
+`plainweek_weekly` and `plainweek_monthly` and the one-time product
+`plainweek_lifetime` (`Plan::storeProductId()`). The app reports every purchase and restore to the server, which
+verifies it with Google and turns it into access, so the web and the other devices see the same plan. Code in
+`App\Billing\GooglePlay`; rows in `store_purchases` ([architecture.md](./architecture.md#tables)).
+
+### Verifying a purchase
+
+`POST /api/v1/billing/google-play` with `{ "product_id": "plainweek_monthly", "purchase_token": "…" }` (a Bearer token,
+like the rest of the App API; it works without a plan). `GooglePlayPurchases::verify()`:
+
+1. Asks the Google Play Developer API: `purchases.subscriptionsv2.get` for Weekly and Monthly (the line item's product
+   must be the one sent), `purchases.products.get` for Lifetime.
+2. Stores the purchase (one row per token; reporting it again updates it): the state, the end of the paid period
+   (`expires_at`, the latest line item expiry; null for lifetime) and the order id.
+3. Acknowledges it when it gives access and Google says it is not acknowledged yet (Google refunds a purchase left
+   unacknowledged for three days). A failed acknowledge is reported and retried by the next report or notification of
+   the purchase; it never fails the request.
+4. A purchase that replaces another (`linkedPurchaseToken`: an upgrade, downgrade or resubscribe) marks the old row
+   `replaced` once the new one gives access (a pending upgrade leaves the paid purchase running).
+5. Sends the [welcome email](#welcome-email) the first time the account has access.
+
+Answers:
+
+| Status | When                                                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | `{ purchase: { productId, state, expiresAt }, account: { hasAccess, plan, free } }`                                                   |
+| `422`  | Invalid request (Laravel's validation shape), or `code: purchase_not_found`: Google knows no purchase of that product with that token |
+| `409`  | `code: purchase_owned_by_another_account`: the token is already linked to another account                                             |
+| `503`  | `code: store_not_configured` (no service account on the instance) or `store_unavailable` (Google could not be reached): retry later   |
+| `404`  | SaaS mode off (a self-hosted instance sells nothing)                                                                                  |
+
+Every error has `message` and, except a plain validation error, a stable `code` for the app.
+`account` is what `GET /api/v1/me` answers, so the app can update its plan from this response alone. A pending
+purchase (paid in cash at a shop, for example) is stored as `pending` and gives no access until Google's notification
+says it is paid.
+
+A purchase gives access to one account: the first account that reports a token keeps it. Restoring the purchases on
+another Plain Week account answers `409`; there is no transfer (the app should say the purchase belongs to another
+account and offer to sign in with it). Purchases by Play license testers (`testPurchase`) count like real ones, so
+internal testing works against plainweek.eu.
+
+Google states map to `App\Billing\StorePurchaseState`: `ACTIVE` → `active`, `CANCELED` (auto-renew off) → `canceled`,
+`IN_GRACE_PERIOD` → `grace_period`, `ON_HOLD`, `PAUSED`, `PENDING`, and anything else → `expired`; for lifetime,
+`purchaseState` 0 → `active`, 2 → `pending`, 1 (refunded) → `revoked`. A store purchase gives access while its state is
+`active`, `canceled` or `grace_period` and, for a subscription, `expires_at` is in the future: a subscription ends on
+time even if a notification is lost. In its grace period a subscription keeps access past `expires_at` (Google may
+report the end of the paid period), until a notification puts it on hold, or at most 30 days.
+
+### Entitlement
+
+`User::storePlan()` is the plan of the store purchases that give access now (lifetime first, then the subscription that
+runs longest); `hasAccess()` and `plan()` include it as described in [Entitlement](#entitlement). With it the
+[free tier](#free-accounts-on-the-app-api) stops applying. On the web the account syncs, and Checkout refuses what
+it already has: a second subscription (`409` / "You already have this plan.") and, after a Play lifetime, lifetime.
+A Play subscriber may still buy lifetime on the web; the Play subscription then keeps renewing until cancelled in
+Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and manual grants only.
+
+Not handled yet: Settings › Billing on the web shows a Play subscriber's plan, but no renewal date or way to cancel
+(that happens in Google Play). Deleting the account deletes its `store_purchases` rows but does not cancel a Play
+subscription: the user cancels it in Google Play, and later notifications for it are ignored.
+
+### Real-time developer notifications
+
+Google publishes subscription and purchase changes to a Cloud Pub/Sub topic; a push subscription posts them to
+`POST /google-play/rtdn?token=<GOOGLE_PLAY_RTDN_TOKEN>`. The shared token in the URL is the credential (compared in
+constant time; `403` when wrong, `503` while it is not set). Each notification names a purchase token:
+
+- a token not in `store_purchases` (a purchase the app has not reported yet, another package, a test notification)
+  is acknowledged and ignored: it is verified when the app reports it;
+- `subscriptionNotification` and `oneTimeProductNotification` (purchased, renewed, canceled, in grace period, on
+  hold, recovered, paused, restarted, expired, revoked…): the purchase is verified again with Google and its row
+  updated, acknowledging it if it still needs it;
+- `voidedPurchaseNotification` (refund or chargeback): verified again too. A revoked subscription shows as expired and
+  a refunded lifetime as cancelled (`revoked`); a refund of one old order of a subscription that still runs changes
+  nothing.
+
+A subscription Google no longer knows (`404`/`410`) becomes `expired` once its paid period is over; before that a
+missing answer is treated like an outage, since a wrong package or key looks the same, so a paying user never loses
+access to a misconfiguration.
+
+Any `2xx` acknowledges the message; when Google cannot be reached the answer is `503` and Pub/Sub retries it. The
+secret is in the URL, so keep query strings of `/google-play/rtdn` out of access logs (or rotate the token if they
+leak).
+
+### Setup
+
+1. **Service account.** In Google Cloud (the project linked to the Play Console), enable the Google Play Android
+   Developer API, create a service account and a JSON key for it. In the Play Console, **Users and permissions ›
+   Invite new users**, add the service account's email with the app's permissions **View financial data, orders and
+   cancellation survey responses** and **Manage orders and subscriptions**. It can take up to a day before the API
+   accepts it.
+2. Set `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` to the key's JSON (or `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH` to its file) and
+   check `GOOGLE_PLAY_PACKAGE_NAME`. The server signs a JWT with the key (RS256, openssl) and exchanges it for an
+   access token (cached until it expires); no Google SDK.
+3. **Notifications.** In Google Cloud › Pub/Sub, create a topic (`play-rtdn`) and grant
+   `google-play-developer-notifications@system.gserviceaccount.com` the **Pub/Sub Publisher** role on it. Create a
+   **push** subscription on the topic with the endpoint `https://plainweek.eu/google-play/rtdn?token=<secret>`, where
+   `<secret>` is a long random string (`openssl rand -hex 32`) also set as `GOOGLE_PLAY_RTDN_TOKEN`. In the Play
+   Console, **Monetize › Monetization setup › Real-time developer notifications**, enter the topic's full name
+   (`projects/<project>/topics/play-rtdn`) and **Send test notification** (it is acknowledged and ignored).
+4. Create the products in the Play Console with the ids above.
+
+Tests never call Google: `Tests\Support\FakeGooglePlay` replaces `GooglePlayApi` (`useGooglePlay()` in
+`tests/Pest.php`), and `HttpGooglePlayApi` is tested against `Http::fake()`.
+
 ## Welcome email
 
 The first time an account has access, it gets one short, personal plain-text email from the founder (no branded
@@ -259,6 +370,7 @@ runs after:
 
 - `LifetimeAccess::grant()`: a paid lifetime checkout, a free order (100% promotion code) and the manual
   `plainweek:grant-lifetime` command;
+- a verified [Google Play purchase](#google-play) (reported by the app or refreshed by a notification);
 - `customer.subscription.created` and `customer.subscription.updated` (Cashier's handlers, which the success redirect
   also uses through `WebhookController::storeSubscription()`), once the subscription gives access: an `incomplete` one
   waits for the update that turns it active.
@@ -280,20 +392,24 @@ php artisan plainweek:grant-lifetime owner@example.com --revoke # remove it
 
 ## Configuration
 
-| Variable                       | Default                   | Description                                                                                     |
-| ------------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------- |
-| `SAAS_ENABLED`                 | `false`                   | Turns SaaS mode on                                                                              |
-| `SAAS_LAUNCH_COUPON`           | (empty)                   | Stripe coupon id applied to lifetime purchases; empty = no discount                             |
-| `SAAS_FEATURED_PROMOTION_CODE` | (empty)                   | Promotion code shown on the landing card while anyone can use it (`EARLY75`); empty = none      |
-| `SAAS_SOLD_OUT_PROMOTION_CODE` | (empty)                   | Used-up promotion code shown as sold out on the landing card (`FOUNDER20`); empty = none        |
-| `SAAS_SELLER_NAME`             | `the Plain Week operator` | Seller shown in the terms and privacy pages                                                     |
-| `SAAS_CONTACT_EMAIL`           | `MAIL_FROM_ADDRESS`       | Contact in the terms and privacy pages; "Send feedback" mails it; Reply-To of the welcome email |
-| `STRIPE_KEY`                   |                           | Publishable key                                                                                 |
-| `STRIPE_SECRET`                |                           | Secret key                                                                                      |
-| `STRIPE_WEBHOOK_SECRET`        |                           | Signing secret of the `/stripe/webhook` endpoint                                                |
-| `STRIPE_PRICE_WEEKLY`          | `plainweek_weekly`        | Lookup key of the weekly price                                                                  |
-| `STRIPE_PRICE_MONTHLY`         | `plainweek_monthly`       | Lookup key of the monthly price; Monthly is offered only while an active price has it           |
-| `STRIPE_PRICE_LIFETIME`        | `plainweek_lifetime`      | Lookup key of the lifetime price                                                                |
+| Variable                           | Default                      | Description                                                                                     |
+| ---------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `SAAS_ENABLED`                     | `false`                      | Turns SaaS mode on                                                                              |
+| `SAAS_LAUNCH_COUPON`               | (empty)                      | Stripe coupon id applied to lifetime purchases; empty = no discount                             |
+| `SAAS_FEATURED_PROMOTION_CODE`     | (empty)                      | Promotion code shown on the landing card while anyone can use it (`EARLY75`); empty = none      |
+| `SAAS_SOLD_OUT_PROMOTION_CODE`     | (empty)                      | Used-up promotion code shown as sold out on the landing card (`FOUNDER20`); empty = none        |
+| `SAAS_SELLER_NAME`                 | `the Plain Week operator`    | Seller shown in the terms and privacy pages                                                     |
+| `SAAS_CONTACT_EMAIL`               | `MAIL_FROM_ADDRESS`          | Contact in the terms and privacy pages; "Send feedback" mails it; Reply-To of the welcome email |
+| `STRIPE_KEY`                       |                              | Publishable key                                                                                 |
+| `STRIPE_SECRET`                    |                              | Secret key                                                                                      |
+| `STRIPE_WEBHOOK_SECRET`            |                              | Signing secret of the `/stripe/webhook` endpoint                                                |
+| `STRIPE_PRICE_WEEKLY`              | `plainweek_weekly`           | Lookup key of the weekly price                                                                  |
+| `STRIPE_PRICE_MONTHLY`             | `plainweek_monthly`          | Lookup key of the monthly price; Monthly is offered only while an active price has it           |
+| `STRIPE_PRICE_LIFETIME`            | `plainweek_lifetime`         | Lookup key of the lifetime price                                                                |
+| `GOOGLE_PLAY_PACKAGE_NAME`         | `com.victorfalcon.plainweek` | The Android app's package                                                                       |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | (empty)                      | The service account's JSON key itself; Google Play purchases are off without a key              |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH` | (empty)                      | Or the path of that JSON file (used when `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is empty)           |
+| `GOOGLE_PLAY_RTDN_TOKEN`           | (empty)                      | Secret in the Pub/Sub push URL; `/google-play/rtdn` answers `503` while it is empty             |
 
 The webhook endpoint must send the events in the table above.
 

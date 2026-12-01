@@ -1,9 +1,11 @@
 <?php
 
+use App\Http\Controllers\Api\GooglePlayPurchaseController;
 use App\Http\Controllers\Api\MeController;
 use App\Http\Controllers\Api\NativeSignInController;
 use App\Http\Controllers\SyncController;
 use App\Http\Middleware\AddResourceMetadataHeader;
+use App\Http\Middleware\EnsureSaasEnabled;
 use App\Http\Middleware\RememberTimezone;
 use App\Http\Middleware\TouchAccessToken;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +29,12 @@ Route::prefix('v1')
 
         // Deletes the account like Settings › Profile (App Store guideline 5.1.1(v)); OAuth app tokens only.
         Route::delete('me', [MeController::class, 'destroy'])->middleware('throttle:api')->name('me.destroy');
+
+        // The Android app reports a Google Play purchase (docs/saas.md#google-play); works without a plan, since it is
+        // how one is bought. Only in SaaS mode: a self-hosted instance has nothing to buy.
+        Route::post('billing/google-play', [GooglePlayPurchaseController::class, 'store'])
+            ->middleware([EnsureSaasEnabled::class, 'throttle:api'])
+            ->name('billing.google-play');
 
         // Exactly the web sync contract (routes/web.php): same controller, validation, LWW, cursor, X-Sync-Format
         // and X-Timezone. No EnsureHasAccess: in SaaS mode a planless account syncs here as a free account, with a

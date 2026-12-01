@@ -34,6 +34,16 @@ return [
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
     ],
 
+    // Google Play purchases from the Android app (SaaS mode, docs/saas.md#google-play). Off while there are no
+    // service account credentials: either the key's JSON itself or the path of its file.
+    'google_play' => [
+        'package_name' => env('GOOGLE_PLAY_PACKAGE_NAME', 'com.victorfalcon.plainweek'),
+        'service_account_json' => env('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'),
+        'service_account_path' => env('GOOGLE_PLAY_SERVICE_ACCOUNT_PATH'),
+        // The secret in the Pub/Sub push subscription's URL (`/google-play/rtdn?token=…`).
+        'rtdn_token' => env('GOOGLE_PLAY_RTDN_TOKEN'),
+    ],
+
     // Web Push notifications (Settings › Notifications). Off while any value is empty; keys are base64url VAPID keys.
     'webpush' => [
         'public_key' => env('VAPID_PUBLIC_KEY'),

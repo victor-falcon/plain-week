@@ -17,8 +17,30 @@ enum Plan: string
     }
 
     /**
-     * Whether the plan is a Cashier subscription (type `default`) rather than a one-time payment. Weekly and Monthly
-     * are the same subscription type on different prices.
+     * The product id of this plan in the native apps' stores (Google Play, App Store).
+     */
+    public function storeProductId(): string
+    {
+        return "plainweek_{$this->value}";
+    }
+
+    /**
+     * The plan a store product gives, or null for a product this server does not sell.
+     */
+    public static function fromStoreProductId(string $productId): ?self
+    {
+        foreach (self::cases() as $plan) {
+            if ($plan->storeProductId() === $productId) {
+                return $plan;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether the plan is a subscription (in Stripe, a Cashier subscription of type `default`) rather than a one-time
+     * payment. Weekly and Monthly are the same subscription type on different prices.
      */
     public function isSubscription(): bool
     {

@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Agents\AuthorizationPage;
+use App\Billing\GooglePlay\GooglePlayApi;
+use App\Billing\GooglePlay\HttpGooglePlayApi;
 use App\Push\PushSender;
 use App\Push\WebPushSender;
 use App\Support\TranslationOverridesLoader;
@@ -47,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
         Cashier::ignoreRoutes();
 
         $this->app->bind(PushSender::class, WebPushSender::class);
+        $this->app->bind(GooglePlayApi::class, HttpGooglePlayApi::class);
 
         // Self-hosted translation files (TRANSLATIONS_PATH), read at most once per request.
         $this->app->scoped(Translations::class);
