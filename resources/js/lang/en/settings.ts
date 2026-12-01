@@ -348,6 +348,11 @@ export const settings = {
     'settings.billing.noPlanDescription':
         'Choose a plan to sync your tasks across your devices.',
     'settings.billing.choosePlan': 'Choose a plan',
+    /** A free account (SaaS mode, no plan): it syncs with a weekly limit on new tasks. */
+    'settings.billing.freePlan': 'Free plan',
+    /** `{date}` is the weekday the count starts over ("Monday"). */
+    'settings.billing.freeUsage':
+        '{used}/{limit} new tasks this week, resets {date}. Choose a plan for unlimited tasks.',
     'settings.billing.invoices': 'Invoices',
     'settings.billing.manage': 'Manage subscription',
     'settings.billing.upgrade': 'Upgrade to lifetime',

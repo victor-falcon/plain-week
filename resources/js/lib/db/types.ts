@@ -120,21 +120,52 @@ export type OutboxEntry = {
      * skipped by push until the task changes again.
      */
     failed_revision?: number;
+    /**
+     * The record did not exist on this device before this entry was queued
+     * (a task made here), and the server has not accepted it yet. Kept across
+     * later revisions until a push clears the entry. A free account's local
+     * estimate counts these rows (`lib/billing/free-tier.ts`).
+     */
+    new_record?: boolean;
 };
 
 /**
- * `cursor`, `cursor_format` and `user_id` belong to the sync engine;
- * `demo_seeded` and `demo_ids` to the guest onboarding (`lib/db/demo.ts`) and
- * never sync.
+ * `cursor`, `cursor_format`, `user_id`, `free_summary` and `limited_ids`
+ * belong to the sync engine; `demo_seeded` and `demo_ids` to the guest
+ * onboarding (`lib/db/demo.ts`); `free_drafts` to the free tier's limit sheet
+ * (`lib/billing/free-limit.ts`). None of them syncs.
  */
 export type MetaKey =
     | 'cursor'
     | 'cursor_format'
     | 'user_id'
     | 'demo_seeded'
-    | 'demo_ids';
+    | 'demo_ids'
+    | 'free_summary'
+    | 'limited_ids'
+    | 'free_drafts';
+
+/** A free account's weekly count, as the server last sent it (`free` of a push). */
+export type FreeSummary = {
+    weeklyLimit: number;
+    createdThisWeek: number;
+    /** ISO 8601 instant: when the server's week starts over. */
+    resetsAt: string;
+};
+
+/**
+ * A task the limit sheet kept instead of creating it: created once the
+ * account has a plan (`lib/billing/free-limit.ts`).
+ */
+export type FreeDraft = {
+    text: string;
+    /** 'YYYY-MM-DD', or null for Someday. */
+    date: string | null;
+    time: string | null;
+    color: TaskColor;
+};
 
 export type MetaEntry = {
     key: MetaKey;
-    value: string | number | string[];
+    value: string | number | string[] | FreeSummary | FreeDraft[];
 };

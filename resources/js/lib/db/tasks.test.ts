@@ -49,7 +49,21 @@ describe('task repository', () => {
         expect(await db.outbox.get(task.id)).toEqual({
             task_id: task.id,
             revision: 1,
+            new_record: true,
         });
+    });
+
+    it('keeps an entry a new record across edits, but not an edit of a stored row', async () => {
+        const task = await createTask({ text: 'New', date: '2026-10-12' });
+
+        await updateTask(task.id, { text: 'Edited' });
+
+        expect((await db.outbox.get(task.id))?.new_record).toBe(true);
+
+        await db.outbox.clear();
+        await updateTask(task.id, { text: 'Edited again' });
+
+        expect((await db.outbox.get(task.id))?.new_record).toBeUndefined();
     });
 
     it('creates Someday tasks without a date', async () => {

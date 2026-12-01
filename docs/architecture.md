@@ -177,11 +177,13 @@ after the cursor, and `cursor` is the highest of them. `labels` is only in the r
 - Leaving a session wipes the local database completely (privacy on shared devices): on logout, when sync finds the
   session gone, and when a guest page finds data a signed-out user left behind. The device is then a first-time guest's,
   so the demo tasks come back. A guest's own data (no `user_id`) is never wiped on load.
-- SaaS mode: the engine does not start for an account without a paid plan (`account.hasAccess` shared prop), and a
-  `402` stops it without retrying. Local data and the outbox are kept, and the page goes to the paywall (`/plans`);
-  after paying, the next start pushes what was kept.
+- SaaS mode: an account without a paid plan syncs as a [free account](./saas.md#free-accounts), so the engine runs
+  for every signed-in user. A push may answer `limited` (new tasks refused over the weekly limit, not stored) and
+  `free` (the count); see [Free accounts](#free-accounts-libbilling). A `402` (an older server that still required a
+  plan) stops the engine without retrying and keeps local data and the outbox; the account menu shows sync as
+  `paused` with "Choose a plan", and the planner stays where it is.
 - The engine exposes a sync status for the UI: `idle` | `syncing` | `offline` | `error`. The account button shows it
-  as a dot (see [style.md](./style.md#sync-status-dot)), plus `paused` when a SaaS account has no paid plan.
+  as a dot (see [style.md](./style.md#sync-status-dot)), plus `paused` after a `402`.
 
 ## Client data layer
 
@@ -190,12 +192,12 @@ The UI imports the repository functions and the hooks; it never talks to `fetch`
 
 ### IndexedDB schema (Dexie database `plain-week`, version 3)
 
-| Table    | Primary key | Indexes                                                                                                                   | Content                                                                                                                                                            |
-| -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tasks`  | `id`        | `date`, `[date+position]`, `someday_column`, `updated_at`, `deleted_at`, `recurrence.type`, `[series_id+occurrence_date]` | `Task` records, tombstones included                                                                                                                                |
-| `outbox` | `task_id`   |                                                                                                                           | `{ task_id, entity?, revision, failed_revision? }`: pending changes. `entity: 'label'` marks a label, whose key is its color                                       |
-| `meta`   | `key`       |                                                                                                                           | `cursor` (last pulled version), `cursor_format`, `user_id` (owner of the local data), `demo_seeded`, `demo_ids` ([Guest onboarding](#guest-onboarding-demo-tasks)) |
-| `labels` | `color`     |                                                                                                                           | `TaskLabel` records ([Data model](#data-model-tasklabel)); a color never renamed has none                                                                          |
+| Table    | Primary key | Indexes                                                                                                                   | Content                                                                                                                                                                                                                                                         |
+| -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks`  | `id`        | `date`, `[date+position]`, `someday_column`, `updated_at`, `deleted_at`, `recurrence.type`, `[series_id+occurrence_date]` | `Task` records, tombstones included                                                                                                                                                                                                                             |
+| `outbox` | `task_id`   |                                                                                                                           | `{ task_id, entity?, revision, failed_revision?, new_record? }`: pending changes. `entity: 'label'` marks a label, whose key is its color; `new_record` a task made on this device the server has not accepted yet ([Free accounts](#free-accounts-libbilling)) |
+| `meta`   | `key`       |                                                                                                                           | `cursor` (last pulled version), `cursor_format`, `user_id` (owner of the local data), `demo_seeded`, `demo_ids` ([Guest onboarding](#guest-onboarding-demo-tasks)), `free_summary`, `limited_ids`, `free_drafts` ([Free accounts](#free-accounts-libbilling))   |
+| `labels` | `color`     |                                                                                                                           | `TaskLabel` records ([Data model](#data-model-tasklabel)); a color never renamed has none                                                                                                                                                                       |
 
 IndexedDB leaves a row out of an index when the indexed value is null, so `recurrence.type` lists series rows only and
 `[series_id+occurrence_date]` exception rows only. Version 2 added both indexes and an upgrade that sets `recurrence`,
@@ -410,7 +412,7 @@ defaults them to `null` on pull.
       lock, stops, and `onSessionExpired` tells the other tabs and reloads the page as a guest. If changes are still
       pending (edits made offline before the session expired) it asks first, like logout; declining keeps everything
       and only stops the engine, so the changes are pushed when the same user signs in again. A `419` on push (the XSRF token of an ended session) is confirmed first with a `pull` (no token needed):
-      a `401` there wipes, a `402` pauses (below); otherwise the session is alive, that pull refreshed the token, and
+      a `401` there wipes, a `402` pauses (see the SaaS note in the sync contract); otherwise the session is alive, that pull refreshed the token, and
       the `419` is retried like any transient failure.
     - `422`/`413` are permanent: the batch is split until the invalid records are isolated; each is quarantined
       (`failed_revision` = its revision, logged with `console.warn`) and skipped until the task changes again. The rest
@@ -430,6 +432,12 @@ defaults them to `null` on pull.
 - Status: `syncing` during a run, then `idle`, `offline` or `error` (or `syncing` while retrying, see above).
   `useVisibleSyncStatus` debounces it for the UI: a run reads as `syncing` only after 600 ms, and until then the status
   before the run is kept, so a retry while offline never flashes `idle`.
+- Free accounts (SaaS mode, no plan): each push's `free` is stored as `meta.free_summary`. The ids in `limited` keep
+  their outbox entries (pending, still `new_record`) and go to `meta.limited_ids`: they are held back from later
+  pushes, edits included, so a refused task is not sent on every run, and `onLimited` opens the limit sheet. They are
+  released (pushed again) when the summary's week is over (`resetsAt` passed), when the account gets a plan
+  (`SyncProvider` calls `releaseLimited()` once `account.hasAccess` is true), and one by one when the user deletes
+  one (a tombstone of a new id never counts). Same rule as the native apps (plain-week-apps, docs/sync.md, point 6).
 - Logout: the logout links use `useLogout()` → `logOut()`. It forces a sync and waits for it 10 s at most; if changes
   are still pending (offline, errors, a slow connection) it asks before discarding them. Then it ends the server session (`POST /logout`) and only after that wipes
   the local database under the sync lock (every table and meta key, onboarding flags included) and tells other tabs
@@ -441,6 +449,34 @@ defaults them to `null` on pull.
   changes. Guest data has no `user_id`, so a guest never triggers it.
 - HTTP: `fetchTransport` calls `/sync/push` and `/sync/pull` (Wayfinder helpers `@/routes/sync`) with `credentials: 'same-origin'`, `Accept:
 application/json` and the `X-XSRF-TOKEN` header from Laravel's `XSRF-TOKEN` cookie.
+
+### Free accounts (`lib/billing`)
+
+A free account (SaaS mode, no plan, `account.free` shared prop) syncs with a weekly limit on new tasks, enforced by the
+server ([saas.md](./saas.md#free-accounts)). The client estimates it so it can stop a task before it is made, offline
+too, and never waits on the network for it. Same rule as the native apps (their decision D17).
+
+- **Estimate** (`free-tier.ts`, pure and unit-tested; `free-limit.ts` reads Dexie): the freshest server summary (the
+  shared prop or `meta.free_summary` from the last push: among those whose week is still running, the higher count;
+  their `resetsAt` may differ by hours for the same week, because the props of a new account can predate the time zone
+  the sync's `X-Timezone` teaches the server), its
+  `createdThisWeek` (0 once its week is over), plus the rows that will count once pushed: outbox entries with
+  `new_record` whose task is live, created after the account (`auth.user.created_at`: a guest's and the demo tasks
+  never count, like on the server) and standalone or an exception of a series this device does not have. Edits never
+  count. `remaining = weeklyLimit − that`, never below 0.
+- **Where it is checked.** `allowsNewTask(draft)` runs before the planner creates a task: the new-task row (typing,
+  smart input) and Duplicate. With room, or for guests, self-hosted instances and accounts with a plan, it resolves
+  true. At the limit it opens the [limit sheet](./style.md#limit-sheet); a typed task is kept as a draft
+  (`meta.free_drafts`, the same text, date and time once), a duplicate is simply not made (the original stays). Two
+  tasks made at once may both pass: the server's `limited` catches the second. Other writes that make a row on the
+  server's count ("this and all future" from a later occurrence, an occurrence's repeat changed, an import) are not
+  stopped: the server answers `limited` and the engine holds them back (see [Client sync engine](#client-sync-engine)).
+- **Drafts.** `SyncProvider` creates them as tasks (`createDrafts`, one transaction, only for the user that owns the
+  local data): all of them once `account.hasAccess` is true, after releasing the held-back rows
+  (`syncEngine.releaseLimited()`); for a free account, as many as the estimate has room for again (a new week). Logout
+  counts them with the unsynced changes before discarding.
+- `new_record` is set by the repository's `write` when the row did not exist on the device, kept across later
+  revisions, and dropped when a push clears the entry (or kept off an entry that changed in flight).
 
 ### Notifications (client)
 
@@ -1398,8 +1434,8 @@ push; browsers pick changes up on their next pull. The offline-first rule is unt
   shared `auth.user` and has no `account` prop of its own, so the shared `account` (the plan) stays intact.
 - **No paywall.** In SaaS mode an account without a plan goes through the whole flow: `EnsureHasAccess` is not on the
   `/oauth` routes, login, sign-up, the two-factor challenge and email verification return to the intended
-  `/oauth/authorize` URL, and the web sync's paywall redirect (`showPaywall`) never leaves an `/oauth/` page. The web
-  planner (`/`) opens for that account too; a free account syncs on the web and over the App API alike.
+  `/oauth/authorize` URL, and the web sync never redirects to the paywall. The web planner (`/`) opens for that
+  account too; a free account syncs on the web and over the App API alike.
 - **Who may register.** Registration is open and any redirect domain is accepted (`config/mcp.php`): connectors live
   on claude.ai, other hosts and localhost callbacks. The consent card names the client and shows the redirect host
   prominently, so a look-alike client name gives itself away; the user approves every client.

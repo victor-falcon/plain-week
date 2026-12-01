@@ -2,13 +2,15 @@ import { onLocalChange } from '@/lib/db/changes';
 import {
     allTables,
     clearAllTables,
+    ownerOf,
     wipeLocalDatabase,
 } from '@/lib/db/database';
 import type { PlainWeekDatabase } from '@/lib/db/database';
+import { asFreeSummary, isWeekOver } from '@/lib/billing/free-tier';
 import { compareTimestamps } from '@/lib/db/dates';
 import { purgeDemoTasks } from '@/lib/db/demo';
 import { isLabelColor, normalizeLabelName } from '@/lib/db/labels';
-import type { OutboxEntry, Task, TaskLabel } from '@/lib/db/types';
+import type { MetaEntry, OutboxEntry, Task, TaskLabel } from '@/lib/db/types';
 import { withSyncLock } from './lock';
 import {
     hasStatus,
@@ -19,7 +21,7 @@ import {
     retryDelay,
 } from './retry';
 import { REQUEST_TIMEOUT_MS, SYNC_FORMAT, SyncTimeoutError } from './transport';
-import type { PushBatch, SyncTransport } from './transport';
+import type { PushBatch, PushResponse, SyncTransport } from './transport';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
 
@@ -70,10 +72,17 @@ export type SyncEngineOptions = {
      */
     confirmDiscard?: (pendingChanges: number) => boolean;
     /**
-     * Called after the server answered `402 Payment Required` (SaaS mode, the
-     * account has no paid plan) and the engine stopped. Local data is kept.
+     * Called after the server answered `402 Payment Required` and the engine
+     * stopped. Local data is kept. A free account syncs (SaaS mode), so the
+     * sync endpoints do not answer it to the web anymore; kept for an older
+     * server.
      */
     onPaymentRequired?: () => void;
+    /**
+     * Called with the ids of new tasks a push was refused over a free
+     * account's weekly limit (`limited`). They stay pending, held back.
+     */
+    onLimited?: (ids: string[]) => void;
 };
 
 function isPending(entry: OutboxEntry): boolean {
@@ -139,6 +148,13 @@ function toLabel(remote: TaskLabel): TaskLabel | null {
     };
 }
 
+/** The ids of a meta entry holding a list (`limited_ids`). */
+function idList(entry: MetaEntry | undefined): string[] {
+    return Array.isArray(entry?.value)
+        ? entry.value.filter((id): id is string => typeof id === 'string')
+        : [];
+}
+
 function isLabelEntry(entry: OutboxEntry): boolean {
     return entry.entity === 'label';
 }
@@ -199,7 +215,7 @@ export function claimDatabaseFor(
 
         const owner = await db.meta.get('user_id');
 
-        if (owner && String(owner.value) !== userId) {
+        if (owner && ownerOf(owner) !== userId) {
             await clearAllTables(db);
         }
 
@@ -232,6 +248,7 @@ export class SyncEngine {
     private readonly onSessionExpired: () => void;
     private readonly confirmDiscard: (pendingChanges: number) => boolean;
     private readonly onPaymentRequired: () => void;
+    private readonly onLimited: (ids: string[]) => void;
 
     private userId: string | null = null;
     /** Bumped on start/stop so in-flight runs can tell they are stale. */
@@ -278,6 +295,7 @@ export class SyncEngine {
         this.onSessionExpired = options.onSessionExpired ?? (() => {});
         this.confirmDiscard = options.confirmDiscard ?? (() => true);
         this.onPaymentRequired = options.onPaymentRequired ?? (() => {});
+        this.onLimited = options.onLimited ?? (() => {});
     }
 
     /** True between `start()` and `stop()`. */
@@ -429,6 +447,19 @@ export class SyncEngine {
         });
 
         return this.running;
+    }
+
+    /**
+     * The account got a plan: the new tasks held back over the free limit
+     * are pushed again now.
+     */
+    async releaseLimited(): Promise<void> {
+        if ((await this.db.meta.get('limited_ids')) === undefined) {
+            return;
+        }
+
+        await this.db.meta.delete('limited_ids');
+        void this.sync();
     }
 
     /** Number of local changes not yet accepted by a push (quarantined too). */
@@ -705,7 +736,7 @@ export class SyncEngine {
 
     private async push(generation: number): Promise<void> {
         const { db } = this;
-        const attempted = new Set<string>();
+        const attempted = await this.heldBack(generation);
 
         for (;;) {
             this.assertCurrent(generation);
@@ -725,6 +756,50 @@ export class SyncEngine {
     }
 
     /**
+     * The new tasks a free account's push was refused over the weekly limit
+     * (`limited_ids`): held back from pushes, still pending, so a refused task
+     * is not sent on every run. Released (pushed again) once the summary's
+     * week is over, when the account gets a plan (`releaseLimited`), and one
+     * by one when the user deletes it (a tombstone of a new id never counts).
+     */
+    private async heldBack(generation: number): Promise<Set<string>> {
+        const { db } = this;
+
+        return db.transaction('rw', db.meta, db.tasks, async () => {
+            this.assertCurrent(generation);
+
+            const [ids, summary] = await db.meta.bulkGet([
+                'limited_ids',
+                'free_summary',
+            ]);
+            const held = idList(ids);
+
+            if (held.length === 0) {
+                return new Set<string>();
+            }
+
+            const free = asFreeSummary(summary?.value);
+
+            if (free === null || isWeekOver(free, new Date())) {
+                await db.meta.delete('limited_ids');
+
+                return new Set<string>();
+            }
+
+            const tasks = await db.tasks.bulkGet(held);
+            const live = held.filter((_, i) => tasks[i]?.deleted_at === null);
+
+            if (live.length === 0) {
+                await db.meta.delete('limited_ids');
+            } else if (live.length !== held.length) {
+                await db.meta.put({ key: 'limited_ids', value: live });
+            }
+
+            return new Set(live);
+        });
+    }
+
+    /**
      * Pushes one batch. When the server refuses it as invalid, the batch is
      * split until the offending records are isolated and quarantined, so one
      * bad record never blocks the rest.
@@ -734,11 +809,12 @@ export class SyncEngine {
         entries: OutboxEntry[],
     ): Promise<void> {
         const batch = await this.recordsOf(entries);
+        let response: PushResponse | null = null;
 
         try {
             if (batch.tasks.length > 0 || batch.labels.length > 0) {
                 this.assertCurrent(generation);
-                await this.transport.push(batch);
+                response = await this.transport.push(batch);
             }
         } catch (error) {
             if (!isPermanentFailure(error)) {
@@ -760,9 +836,20 @@ export class SyncEngine {
         }
 
         // Whether applied, rejected or ignored as stale by the server, the
-        // entry is done, unless the record changed while it was in flight. The
+        // entry is done, unless the record changed while it was in flight or
+        // the free limit refused it (`limited`: kept pending, held back). The
         // push response `cursor` is not a pull position and is ignored.
-        await this.clearSent(generation, entries);
+        const limited = new Set(response?.limited ?? []);
+
+        await this.clearSent(
+            generation,
+            entries.filter((entry) => !limited.has(entry.task_id)),
+            response,
+        );
+
+        if (limited.size > 0) {
+            this.onLimited([...limited]);
+        }
     }
 
     /** The current records of outbox entries, grouped by entity. */
@@ -813,13 +900,20 @@ export class SyncEngine {
         });
     }
 
+    /**
+     * Drops the outbox entries the server took, and stores a free account's
+     * answer: its `free` summary and the `limited` ids to hold back. An entry
+     * that changed in flight stays, no longer a new record (the server has
+     * the row now).
+     */
     private async clearSent(
         generation: number,
         sent: OutboxEntry[],
+        response: PushResponse | null,
     ): Promise<void> {
         const { db } = this;
 
-        await db.transaction('rw', db.outbox, async () => {
+        await db.transaction('rw', db.outbox, db.meta, async () => {
             this.assertCurrent(generation);
 
             const current = await db.outbox.bulkGet(
@@ -828,8 +922,37 @@ export class SyncEngine {
             const unchanged = sent
                 .filter((entry, i) => current[i]?.revision === entry.revision)
                 .map((entry) => entry.task_id);
+            const changed = current.filter(
+                (entry, i): entry is OutboxEntry =>
+                    entry !== undefined &&
+                    entry.revision !== sent[i].revision &&
+                    entry.new_record === true,
+            );
 
             await db.outbox.bulkDelete(unchanged);
+            await db.outbox.bulkPut(
+                changed.map((entry) => {
+                    const accepted = { ...entry };
+
+                    delete accepted.new_record;
+
+                    return accepted;
+                }),
+            );
+
+            if (response?.free) {
+                await db.meta.put({
+                    key: 'free_summary',
+                    value: response.free,
+                });
+            }
+
+            if (response?.limited && response.limited.length > 0) {
+                const held = await db.meta.get('limited_ids');
+                const ids = new Set([...idList(held), ...response.limited]);
+
+                await db.meta.put({ key: 'limited_ids', value: [...ids] });
+            }
         });
     }
 

@@ -8,6 +8,7 @@ import {
     LogIn,
     RefreshCw,
 } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { InstallAppMenuItem } from '@/components/install-app/install-app-menu-item';
 import { SendFeedbackMenuItem } from '@/components/send-feedback';
@@ -32,7 +33,7 @@ import { UserMenuContent } from '@/components/user-menu-content';
 import { useInitials } from '@/hooks/use-initials';
 import { useVisibleSyncStatus } from '@/hooks/use-visible-sync-status';
 import { landingStore } from '@/lib/landing';
-import { syncEngine } from '@/lib/sync';
+import { paymentRequiredStore, syncEngine } from '@/lib/sync';
 import type { SyncStatus } from '@/lib/sync';
 import { t } from '@/lib/i18n';
 import type { TextKey } from '@/lib/i18n';
@@ -41,7 +42,7 @@ import type { User } from '@/types';
 import { login, register } from '@/routes';
 import { plans } from '@/routes/billing';
 
-/** What the dot shows: the engine's status, or `paused` when the plan ended (SaaS). */
+/** What the dot shows: the engine's status, or `paused` after the server required a plan (402). */
 type DotStatus = SyncStatus | 'paused';
 
 const STATUS_LABEL_KEYS = {
@@ -110,9 +111,14 @@ function UserAccountMenu({ user }: { user: User }) {
     const { account } = usePage().props;
     const engineStatus = useVisibleSyncStatus();
     const getInitials = useInitials();
-    // SaaS mode: without a paid plan the engine does not run (the server answers 402).
-    const status: DotStatus =
-        account?.hasAccess === false ? 'paused' : engineStatus;
+    const paymentRequired = useSyncExternalStore(
+        paymentRequiredStore.subscribe,
+        paymentRequiredStore.get,
+        paymentRequiredStore.get,
+    );
+    const status: DotStatus = paymentRequired ? 'paused' : engineStatus;
+    // A free account (SaaS mode, no plan) syncs; the plans stay one click away.
+    const offersPlans = paymentRequired || Boolean(account?.free);
     const statusLabel = t(STATUS_LABEL_KEYS[status]);
 
     return (
@@ -154,7 +160,7 @@ function UserAccountMenu({ user }: { user: User }) {
                         <DropdownMenuSeparator />
                     </>
                 )}
-                {status === 'paused' && (
+                {offersPlans && (
                     <>
                         <DropdownMenuItem asChild>
                             <Link href={plans()} className="cursor-pointer">

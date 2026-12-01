@@ -15,6 +15,7 @@ import {
     usePlannerDnd,
 } from '@/components/planner/planner-dnd';
 import { TaskRow } from '@/components/planner/task-row';
+import { allowsNewTask } from '@/lib/billing/free-limit';
 import { createTask, toggleDone } from '@/lib/db/tasks';
 import type { TaskPlacement } from '@/lib/db/tasks';
 import type { PlannerTask } from '@/lib/recurrence/expand';
@@ -106,8 +107,23 @@ export function TaskList({
         // A task dated elsewhere leaves this list: say where it went.
         const leavesList = date !== null && date !== placement.date;
 
-        createTask({ ...target, text, time, ...(color && { color }) })
-            .then(() => {
+        // A free account over its weekly limit: kept as a draft, the limit sheet opens.
+        allowsNewTask({ text, date: target.date, time, color: color ?? 'none' })
+            .then((allowed) =>
+                allowed
+                    ? createTask({
+                          ...target,
+                          text,
+                          time,
+                          ...(color && { color }),
+                      }).then(() => true)
+                    : false,
+            )
+            .then((created) => {
+                if (!created) {
+                    return;
+                }
+
                 if (leavesList) {
                     toast(
                         t('planner.addedTo', {
