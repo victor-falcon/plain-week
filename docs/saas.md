@@ -32,8 +32,8 @@ mode: `OIDC_ENABLED` defaults to `false` when `SAAS_ENABLED=true`, so plainweek.
       `SAAS_LAUNCH_COUPON` applied when it is set and valid (`LAUNCH75`: 75% off).
 - Flow: landing card (guests, first visit) → register ("Save your week") → paywall (`/plans`, "Your week, without
   limits": Monthly or Weekly, or "Continue free" to the planner) → Stripe Checkout → back to the planner. All are
-  floating cards over the planner (see [style.md](./style.md#landing-card)). A plan picked on the landing card opens
-  the paywall on that plan after signing up (Lifetime only shows there when it was picked).
+  floating cards over the planner (see [style.md](./style.md#landing-card)). A plan picked on the landing card (Monthly
+  or Weekly) opens the paywall on that plan after signing up.
 
 ## Sign-up answers
 
@@ -245,12 +245,10 @@ still show. The prices (`GET /billing/prices` and the paywall's `plans` prop) th
 `featured: { code, plan, price, free, percentOff }`, or `null`; the price is computed from the Stripe coupon
 (`percentOff` is the coupon's percent off, `null` for an amount off), and how many uses are left is never sent.
 
-The landing card shows that plan at the code's price and the price without it struck through. On Lifetime, a free code
-gets a "Founder offer" `Badge`, "Free for our first founders, synced forever." as its note and "Use code FOUNDER20";
-any other code gets "Launch −75%" (from `percentOff`, "Launch offer" for an amount off), "Pay once, sync forever." and
-"€16 with code EARLY75". The code is a button that copies it. Since the badge comes from the code, the launch coupon
-can be removed while a launch code is featured (Lifetime then costs its full price without the code); the paywall's
-Lifetime option uses the same badge. The paywall opens the
+The landing card shows that plan at the code's price, the price without it struck through and "€3.99 with code
+EARLY50" ("Use code FOUNDER20" when it makes the plan free); the code is a button that copies it. The landing card
+offers Monthly and Weekly only, so a code for Lifetime is not shown there (Lifetime is only offered after declining
+them). The paywall opens the
 code field with the code typed in and checks it right away when the selected plan is the code's plan (or when the user
 switches to it); on the other plan the field is emptied and closed, so the code never blocks that checkout. Once the
 user edits the field the code is theirs and follows the usual rules. Checkout checks it again as for any typed code.
@@ -259,9 +257,8 @@ it.
 
 ### Sold-out code
 
-`SAAS_SOLD_OUT_PROMOTION_CODE` (e.g. `FOUNDER20`) keeps a code that has run out on the landing card's Lifetime plan, after
-the featured code: the code struck through (plain text, not copyable), a "Sold out" `Badge` and "Free for our first
-founders.". It is sent as written in the prices (`soldOut: { code }`, or `null`), without asking Stripe, so it also
+`SAAS_SOLD_OUT_PROMOTION_CODE` (e.g. `FOUNDER20`) names a code that has run out. The landing card used to show it on
+its Lifetime plan; since the landing card no longer offers Lifetime, nothing shows it now. It is sent as written in the prices (`soldOut: { code }`, or `null`), without asking Stripe, so it also
 stays in the offline copy. The copy is fixed, so it is meant for a free founder code. While the same code is also the
 featured one and can still be used, it is not sent as sold out. Typing it at checkout is still checked by Stripe as usual (and refused once used up).
 
@@ -534,7 +531,7 @@ php artisan plainweek:grant-lifetime owner@example.com --revoke # remove it
 | `SAAS_ENABLED`                     | `false`                      | Turns SaaS mode on                                                                              |
 | `SAAS_LAUNCH_COUPON`               | (empty)                      | Stripe coupon id applied to lifetime purchases; empty = no discount                             |
 | `SAAS_FEATURED_PROMOTION_CODE`     | (empty)                      | Promotion code shown on the landing card while anyone can use it (`EARLY75`); empty = none      |
-| `SAAS_SOLD_OUT_PROMOTION_CODE`     | (empty)                      | Used-up promotion code shown as sold out on the landing card (`FOUNDER20`); empty = none        |
+| `SAAS_SOLD_OUT_PROMOTION_CODE`     | (empty)                      | Used-up promotion code sent as sold out (`FOUNDER20`), shown nowhere now; empty = none          |
 | `SAAS_SELLER_NAME`                 | `the Plain Week operator`    | Seller shown in the terms and privacy pages                                                     |
 | `SAAS_CONTACT_EMAIL`               | `MAIL_FROM_ADDRESS`          | Contact in the terms and privacy pages; "Send feedback" mails it; Reply-To of the welcome email |
 | `STRIPE_KEY`                       |                              | Publishable key                                                                                 |

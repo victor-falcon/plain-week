@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AuthFootnote, AuthSubmit } from '@/components/auth/auth-form';
 import { LegalLinks } from '@/components/billing/legal-links';
-import { lifetimeBadge } from '@/components/billing/offers';
 import type { Offers } from '@/components/billing/offers';
 import {
     PromotionCodeField,
@@ -161,8 +160,7 @@ function renewalNote(plan: Plan): string {
 
 /**
  * The first plan selected: the one picked on the landing card before signing
- * up (Lifetime included, the only way it shows here), otherwise Monthly, or
- * Weekly until Monthly has a price.
+ * up, otherwise Monthly, or Weekly until Monthly has a price.
  */
 function initialPlan(plans: Offers): Plan {
     const chosen = chosenPlan();
@@ -179,17 +177,13 @@ function initialPlan(plans: Offers): Plan {
 /**
  * The paywall (SaaS mode), like the native apps' plans step: Monthly
  * (recommended) or Weekly, and a visible way out to the free account
- * ("Continue free", back to the planner). Lifetime is not offered here: it
- * only shows when the guest picked it on the landing card. A floating card
- * over the planner; guests never see it.
+ * ("Continue free", back to the planner). Lifetime is not offered here. A
+ * floating card over the planner; guests never see it.
  */
 export default function Plans({ plans, processing }: Props) {
-    const { lifetime, weekly, monthly, featured } = plans;
+    const { weekly, monthly, featured } = plans;
     // Read once: the plan picked on the landing card is forgotten on opening.
-    const [initial] = useState(() => initialPlan(plans));
-    const [plan, setPlan] = useState<Plan>(initial);
-    // Stays offered after switching away from it, until the page is left.
-    const showLifetime = initial === 'lifetime';
+    const [plan, setPlan] = useState<Plan>(() => initialPlan(plans));
     const { start, pending } = useCheckout();
     const planPrice = (plan === 'monthly' ? monthly : plans[plan])?.price;
     const promotion = usePromotionCode();
@@ -300,25 +294,6 @@ export default function Plans({ plans, processing }: Props) {
                         price={weekly.price}
                         priceNote={t('billing.perWeek')}
                     />
-                    {showLifetime && (
-                        <PlanOption
-                            value="lifetime"
-                            name={t('billing.lifetime')}
-                            note={t('billing.lifetimeNote')}
-                            price={lifetime.price}
-                            priceNote={
-                                lifetime.regularPrice && (
-                                    <span className="line-through">
-                                        <span className="sr-only">
-                                            {t('billing.regularPrice')}{' '}
-                                        </span>
-                                        {lifetime.regularPrice}
-                                    </span>
-                                )
-                            }
-                            badge={lifetimeBadge(plans)}
-                        />
-                    )}
                 </RadioGroup>
 
                 <Features />

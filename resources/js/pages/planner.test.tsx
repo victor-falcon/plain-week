@@ -56,7 +56,8 @@ vi.mock('@inertiajs/react', () => ({
 
 const offers: Offers = {
     weekly: { price: '€2.99' },
-    lifetime: { price: '€16', regularPrice: '€64', discountPercent: 75 },
+    monthly: { price: '€7.99' },
+    lifetime: { price: '€49.99', regularPrice: null, discountPercent: null },
 };
 
 beforeEach(() => {
@@ -98,9 +99,8 @@ describe('Planner landing card', () => {
 
         expect(landing()).not.toBeNull();
         expect(await screen.findByText('€2.99')).not.toBeNull();
-        expect(screen.queryByText('€16')).not.toBeNull();
-        expect(screen.queryByText('€64')).not.toBeNull();
-        expect(screen.queryByText('Launch −75%')).not.toBeNull();
+        expect(screen.queryByText('€7.99')).not.toBeNull();
+        expect(screen.queryByText('Save 38 %')).not.toBeNull();
         expect(document.activeElement?.textContent).toBe('Start now');
     });
 
@@ -176,7 +176,7 @@ describe('Planner landing card', () => {
 
         expect(
             (await screen.findAllByText('Price shown at sign-up')).length,
-        ).toBe(2);
+        ).toBe(1);
     });
 
     it('shows again from the guest menu until the next load', () => {
@@ -517,7 +517,7 @@ describe('A plan picked on the landing card', () => {
     beforeEach(() => {
         props.auth.user = { id: 7 };
         visit.mockClear();
-        sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
+        sessionStorage.setItem('plain-week.chosen-plan', 'monthly');
     });
 
     it('opens the plan choice after signing up, free', () => {
@@ -528,8 +528,16 @@ describe('A plan picked on the landing card', () => {
         expect(visit.mock.calls[0][0]).toMatchObject({ url: '/plans' });
         // The plan choice reads it, then forgets it.
         expect(sessionStorage.getItem('plain-week.chosen-plan')).toBe(
-            'lifetime',
+            'monthly',
         );
+    });
+
+    it('ignores a Lifetime picked on an older landing card', () => {
+        sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
+        props.account = { hasAccess: false, plan: null };
+        renderPlanner();
+
+        expect(visit).not.toHaveBeenCalled();
     });
 
     it('waits while a task link is open', () => {

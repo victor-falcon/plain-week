@@ -3,12 +3,7 @@ import { Check, Code, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppLogoIcon from '@/components/app-logo-icon';
-import { lifetimeBadge } from '@/components/billing/offers';
-import type {
-    FeaturedCode,
-    Offers,
-    SoldOutCode,
-} from '@/components/billing/offers';
+import type { FeaturedCode, Offers } from '@/components/billing/offers';
 import { FloatingCard } from '@/components/floating-card';
 import { AgentPrompts } from '@/components/mcp-announcement/agent-prompts';
 import {
@@ -22,11 +17,11 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePlanPrices } from '@/hooks/use-plan-prices';
 import { landingStore, rememberChosenPlan } from '@/lib/landing';
+import type { LandingPlan } from '@/lib/landing';
 import { REPOSITORY_URL } from '@/lib/project';
 import { cn } from '@/lib/utils';
 import { login, register } from '@/routes';
 import { privacy, terms } from '@/routes/legal';
-import type { Plan } from '@/types';
 import { t } from '@/lib/i18n';
 
 const SELF_HOSTING_URL = `${REPOSITORY_URL}/blob/main/docs/self-hosting.md`;
@@ -87,8 +82,6 @@ const pill = 'h-12 rounded-full text-base font-semibold';
 const solidPill = 'bg-foreground text-background hover:bg-foreground/90';
 const outlinePill =
     'border-2 border-foreground bg-background text-foreground hover:bg-muted dark:bg-background';
-const quietPill =
-    'border-[1.5px] border-border bg-background text-foreground hover:bg-muted dark:bg-background';
 
 function ExternalLink({
     href,
@@ -250,26 +243,6 @@ function FeaturedCodeLine({ featured }: { featured: FeaturedCode }) {
     );
 }
 
-/** Under the featured code: a code that has run out, struck through, never usable. */
-function SoldOutLine({ soldOut }: { soldOut: SoldOutCode }) {
-    return (
-        <div
-            className="flex flex-col gap-1 border-t border-dashed pt-2.5 text-[0.8125rem] text-muted-foreground"
-            data-test="sold-out-code"
-        >
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <span className="font-mono text-xs tracking-wide line-through">
-                    {soldOut.code}
-                </span>
-                <Badge variant="secondary" className="text-muted-foreground">
-                    {t('landing.soldOut')}
-                </Badge>
-            </span>
-            <span>{t('landing.freeForFounders')}</span>
-        </div>
-    );
-}
-
 function PlanCard({
     plan,
     name,
@@ -279,11 +252,10 @@ function PlanCard({
     action,
     badge,
     featured,
-    soldOut,
     emphasis = 'regular',
     className,
 }: {
-    plan: Plan;
+    plan: LandingPlan;
     name: string;
     /** Null while loading, undefined when unavailable. */
     price: string | null | undefined;
@@ -293,10 +265,8 @@ function PlanCard({
     badge?: string;
     /** The featured code, when it is for this plan. */
     featured?: FeaturedCode;
-    /** A code that has run out, shown after the featured one. */
-    soldOut?: SoldOutCode;
-    /** `highlighted`: the recommended plan; `quiet`: a plan offered on the side. */
-    emphasis?: 'highlighted' | 'regular' | 'quiet';
+    /** `highlighted`: the recommended plan. */
+    emphasis?: 'highlighted' | 'regular';
     className?: string;
 }) {
     const highlighted = emphasis === 'highlighted';
@@ -311,7 +281,6 @@ function PlanCard({
                 highlighted
                     ? 'border-2 border-foreground'
                     : 'border-[1.5px] border-border',
-                emphasis === 'quiet' && 'bg-muted/50',
                 className,
             )}
         >
@@ -341,16 +310,13 @@ function PlanCard({
                 {note}
             </span>
             {featured && <FeaturedCodeLine featured={featured} />}
-            {soldOut && <SoldOutLine soldOut={soldOut} />}
             {canRegister && (
                 <Button
                     asChild
                     className={cn(
                         pill,
                         'mt-auto h-11',
-                        highlighted && solidPill,
-                        emphasis === 'regular' && outlinePill,
-                        emphasis === 'quiet' && quietPill,
+                        highlighted ? solidPill : outlinePill,
                     )}
                 >
                     <Link
@@ -377,20 +343,17 @@ function StruckPrice({ label, price }: { label: string; price: string }) {
 
 /**
  * The plans, like the native apps' paywall: Monthly first and recommended
- * (Weekly takes its place until Monthly has a price), Weekly, and Lifetime
- * quieter on its own row; then what a free account gets.
+ * (Weekly takes its place until Monthly has a price), then Weekly, and what a
+ * free account gets. Lifetime is never offered here: only after declining
+ * these (the one-time offer after "Continue free").
  */
 function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
     const known = offers === 'unavailable' ? undefined : offers;
     const loading = known === null;
-    const lifetime = known?.lifetime;
     const code = known?.featured ?? undefined;
     const weeklyCode = code?.plan === 'weekly' ? code : undefined;
     const monthly = known?.monthly ?? undefined;
     const monthlyCode = code?.plan === 'monthly' ? code : undefined;
-    const lifetimeCode = code?.plan === 'lifetime' ? code : undefined;
-    // The code replaces the launch discount, so it is compared to the regular price.
-    const lifetimeWithoutCode = lifetime?.regularPrice ?? lifetime?.price;
     // Weekly leads (highlighted, its own row) once Monthly is known to have no price.
     const weeklyLeads = !loading && !monthly;
 
@@ -457,41 +420,6 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                     featured={weeklyCode}
                     emphasis={weeklyLeads ? 'highlighted' : 'regular'}
                     className={weeklyLeads ? 'sm:col-span-2' : undefined}
-                />
-                <PlanCard
-                    plan="lifetime"
-                    name={t('billing.lifetime')}
-                    price={
-                        loading
-                            ? null
-                            : (lifetimeCode?.price ?? lifetime?.price)
-                    }
-                    priceNote={
-                        lifetimeCode && lifetimeWithoutCode ? (
-                            <StruckPrice
-                                label={t('billing.withoutTheCode')}
-                                price={lifetimeWithoutCode}
-                            />
-                        ) : (
-                            lifetime?.regularPrice && (
-                                <StruckPrice
-                                    label={t('billing.regularPrice')}
-                                    price={lifetime.regularPrice}
-                                />
-                            )
-                        )
-                    }
-                    note={
-                        lifetimeCode?.free
-                            ? t('landing.freeForFoundersSynced')
-                            : t('billing.lifetimeNote')
-                    }
-                    action={t('landing.getLifetime')}
-                    badge={known ? lifetimeBadge(known) : undefined}
-                    featured={lifetimeCode}
-                    soldOut={known?.soldOut ?? undefined}
-                    emphasis="quiet"
-                    className="sm:col-span-2"
                 />
             </div>
             <p className="text-sm" data-test="landing-free-tier">

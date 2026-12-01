@@ -222,24 +222,13 @@ describe('Plans', () => {
         expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
     });
 
-    it('offers Lifetime only when it was picked on the landing card', async () => {
-        const user = userEvent.setup();
-
+    it('ignores a Lifetime picked on an older landing card', () => {
         sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
 
         render(<Plans plans={offers} processing={false} />);
 
-        expect(checked(/Lifetime/)).toBe('true');
-        expect(renewalNote()).toBe('One payment. No renewals.');
-
-        await user.click(
-            screen.getByRole('button', { name: 'Buy for €49.99' }),
-        );
-
-        expect(start).toHaveBeenCalledWith(
-            'lifetime',
-            expect.objectContaining({ code: undefined }),
-        );
+        expect(screen.queryByRole('radio', { name: /Lifetime/ })).toBeNull();
+        expect(checked(/Monthly/)).toBe('true');
     });
 
     it('falls back to Weekly when Monthly, picked on the landing card, has no price', () => {

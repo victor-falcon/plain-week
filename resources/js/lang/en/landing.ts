@@ -29,11 +29,6 @@ export const landing = {
     'landing.useCode': 'Use code',
     /** Before a promotion code; `{price}` is the price with it. */
     'landing.priceWithCode': '{price} with code',
-    /** A promotion code that has run out. */
-    'landing.soldOut': 'Sold out',
-    'landing.freeForFounders': 'Free for our first founders.',
-    'landing.freeForFoundersSynced':
-        'Free for our first founders, synced forever.',
     'landing.priceShownAtSignUp': 'Price shown at sign-up',
     'landing.plansTitle': 'Your week, without limits',
     'landing.plansDescription':
@@ -46,7 +41,6 @@ export const landing = {
     /** After the monthly price: "$8 / month". */
     'landing.perMonthShort': '/ month',
     'landing.chooseMonthly': 'Choose monthly',
-    'landing.getLifetime': 'Get lifetime',
     'landing.pricesIncludeVat': 'Prices include VAT.',
     'landing.selfHostTitle': 'Prefer your own server?',
     'landing.selfHostDescription':
