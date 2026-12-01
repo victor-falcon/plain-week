@@ -36,11 +36,6 @@ class SendPushNotifications implements ShouldBeUnique, ShouldQueue
 
     public function handle(SendDueNotifications $send): void
     {
-        // A lapsed plan in SaaS mode stops the notifications, like it stops sync.
-        if (! $this->user->hasAccess()) {
-            return;
-        }
-
         // There is no request to take the language from: the account's preference, else the instance default.
         $locale = App::getLocale();
         App::setLocale($this->user->preferredLocale() ?? app(Translations::class)->fallback());

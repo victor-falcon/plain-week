@@ -192,7 +192,7 @@ test('an expired subscription gives no plan and leaves the account free', functi
         ->assertJsonPath('purchases.0.state', 'expired')
         ->assertJsonPath('account.hasAccess', false)
         ->assertJsonPath('account.plan', null)
-        ->assertJsonPath('account.free.weeklyLimit', 50);
+        ->assertJsonPath('account.free.weeklyLimit', 5);
 });
 
 test('a revoked purchase gives no plan, and an older copy does not bring it back', function (string $product, string $type) {

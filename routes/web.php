@@ -3,30 +3,30 @@
 use App\Http\Controllers\Auth\OidcController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SyncController;
-use App\Http\Middleware\EnsureHasAccess;
 use App\Http\Middleware\EnsureOidcEnabled;
 use App\Http\Middleware\EnsureWebPushConfigured;
 use App\Http\Middleware\RememberTimezone;
 use Illuminate\Support\Facades\Route;
 
-// The planner is public: guests use it locally, signed-in users also sync. Email verification never gates it.
-// In SaaS mode an account without a paid plan is sent to the paywall instead.
-Route::inertia('/', 'planner')->middleware(EnsureHasAccess::class)->name('home');
+// The planner is public: guests use it locally, signed-in users also sync. Email verification never gates it, and
+// neither does a plan: in SaaS mode an account without one syncs as a free account (App\Billing\FreeTier).
+Route::inertia('/', 'planner')->name('home');
 
-// The app API has the same routes for Bearer tokens (routes/api.php). `throttle:sync` is per user.
-Route::middleware(['auth', 'throttle:sync', EnsureHasAccess::class, RememberTimezone::class])->prefix('sync')->name('sync.')->group(function () {
+// The app API has the same routes for Bearer tokens (routes/api.php). `throttle:sync` is per user. A free account's
+// push is limited by SyncController, not refused.
+Route::middleware(['auth', 'throttle:sync', RememberTimezone::class])->prefix('sync')->name('sync.')->group(function () {
     Route::post('push', [SyncController::class, 'push'])->name('push');
     Route::get('pull', [SyncController::class, 'pull'])->name('pull');
 });
 
 // This browser's Web Push subscription (see Settings › Notifications). Only when the instance has VAPID keys.
-// Subscribing is a paid feature in SaaS mode; unsubscribing stays reachable after a plan lapses.
+// Every account may subscribe, free ones included in SaaS mode.
 Route::middleware(['auth', EnsureWebPushConfigured::class, RememberTimezone::class])
     ->prefix('notifications/subscriptions')
     ->name('notifications.subscriptions.')
     ->group(function () {
         Route::post('/', [PushSubscriptionController::class, 'store'])
-            ->middleware([EnsureHasAccess::class, 'throttle:30,1'])
+            ->middleware('throttle:30,1')
             ->name('store');
         Route::delete('/', [PushSubscriptionController::class, 'destroy'])->name('destroy');
     });

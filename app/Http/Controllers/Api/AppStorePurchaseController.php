@@ -64,7 +64,7 @@ class AppStorePurchaseController extends Controller
                 'state' => $purchase->state->value,
                 'expiresAt' => $purchase->expires_at?->toIso8601ZuluString(),
             ], $stored),
-            'account' => $user->appAccountSummary(),
+            'account' => $user->accountSummary(),
         ]);
     }
 

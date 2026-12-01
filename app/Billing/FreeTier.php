@@ -7,10 +7,10 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 
 /**
- * Free accounts on the app API (SaaS mode): an account without a plan syncs, but may create at most
- * `saas.free_weekly_task_limit` tasks per ISO week (Monday to Sunday in its time zone). Created means
- * {@see Task::startsCounting()}: edits, completions, deletes, tombstones and exception rows never count.
- * The web sync stays paid-only (`EnsureHasAccess`).
+ * Free accounts (SaaS mode), on the web sync and the app API alike: an account without a plan syncs, but may create at
+ * most `saas.free_weekly_task_limit` tasks per ISO week (Monday to Sunday in its time zone). Created means
+ * {@see Task::startsCounting()}: edits, completions, deletes, tombstones and exception rows never count, and neither do
+ * tasks made before the account existed ({@see Task::markNeverCounted()}).
  */
 class FreeTier
 {
@@ -43,7 +43,8 @@ class FreeTier
     }
 
     /**
-     * What the apps show (`GET /api/v1/me`, a free push): the limit, the count and when the week starts over.
+     * What the apps and the web show (`GET /api/v1/me`, the shared `account` prop, a free push): the limit, the count
+     * and when the week starts over.
      *
      * @return array{weeklyLimit: int, createdThisWeek: int, resetsAt: string}
      */

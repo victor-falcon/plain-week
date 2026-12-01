@@ -35,7 +35,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable $updated_at
  * @property CarbonImmutable|null $deleted_at
  * @property int $version
- * @property CarbonImmutable|null $counted_at Server time the row first became a task the user created ({@see startsCounting()}).
+ * @property CarbonImmutable|null $counted_at Server time the row first became a task the user created ({@see startsCounting()}); the
+ *                                            Unix epoch for a task made before the account existed ({@see markNeverCounted()}).
  *
  * @phpstan-import-type TaskRecord from PlannerItem
  */
@@ -80,6 +81,15 @@ class Task extends Model
     public function startsCounting(): bool
     {
         return $this->counted_at === null && $this->deleted_at === null && $this->series_id === null;
+    }
+
+    /**
+     * Stores the row as counted long ago (the Unix epoch), outside every week, so it never counts and
+     * {@see startsCounting()} stays false through later edits. For tasks made before the account existed.
+     */
+    public function markNeverCounted(): void
+    {
+        $this->counted_at = CarbonImmutable::createFromTimestampUTC(0);
     }
 
     /**

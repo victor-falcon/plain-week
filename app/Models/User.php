@@ -169,9 +169,9 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
-     * Whether the account may use account features (sync). Always true on a
-     * self-hosted instance; in SaaS mode it needs a paid plan, bought on the web
-     * (Stripe) or in a native app's store.
+     * Whether the account has the paid features (no weekly limit on new tasks, Google Calendar, the ICS feed, MCP).
+     * Always true on a self-hosted instance; in SaaS mode it needs a paid plan, bought on the web (Stripe) or in a
+     * native app's store. Without it the account still syncs, as a free account ({@see FreeTier}).
      */
     public function hasAccess(): bool
     {
@@ -179,9 +179,10 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
-     * The entitlement the clients show (the web's shared `account` prop, the app API's `/me`).
+     * The entitlement the clients show (the web's shared `account` prop, the app API's `/me` and store purchases):
+     * `free` is the weekly limit of a free account (SaaS mode, no plan), null otherwise.
      *
-     * @return array{hasAccess: bool, plan: string|null}
+     * @return array{hasAccess: bool, plan: string|null, free: array{weeklyLimit: int, createdThisWeek: int, resetsAt: string}|null}
      */
     public function accountSummary(): array
     {
@@ -190,19 +191,6 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
         return [
             'hasAccess' => $this->hasAccess(),
             'plan' => $plan?->value,
-        ];
-    }
-
-    /**
-     * The entitlement the native apps show (`GET /api/v1/me`, a store purchase): {@see self::accountSummary()} plus
-     * `free`, the weekly limit of a free account (SaaS mode, no plan), null otherwise.
-     *
-     * @return array{hasAccess: bool, plan: string|null, free: array{weeklyLimit: int, createdThisWeek: int, resetsAt: string}|null}
-     */
-    public function appAccountSummary(): array
-    {
-        return [
-            ...$this->accountSummary(),
             'free' => FreeTier::appliesTo($this) ? FreeTier::summary($this) : null,
         ];
     }

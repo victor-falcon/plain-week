@@ -67,7 +67,7 @@ test('a full refund revokes lifetime access, a partial one does not', function (
     webhook('charge.refunded', [...$charge, 'refunded' => true])->assertOk();
     expect($user->refresh()->hasAccess())->toBeFalse();
     $this->actingAs($user);
-    push([wireTask()])->assertStatus(402);
+    push([wireTask()])->assertOk()->assertJsonPath('free.weeklyLimit', 5);
 });
 
 test('a refund of another payment keeps lifetime access', function () {
