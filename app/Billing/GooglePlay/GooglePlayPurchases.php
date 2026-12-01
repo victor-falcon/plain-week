@@ -34,7 +34,7 @@ class GooglePlayPurchases
     {
         $plan = Plan::fromStoreProductId($productId) ?? throw new PurchaseNotFound;
 
-        $this->ensureNotOwnedByAnother($user, $this->find($purchaseToken));
+        $this->ensureNotOwnedByAnother($user, $this->findByToken($purchaseToken));
 
         $verified = $this->fetch($plan, $productId, $purchaseToken);
 
@@ -49,13 +49,17 @@ class GooglePlayPurchases
 
         $this->apply($purchase, $verified);
 
+        // The caller answers with the account: it must see the purchase just stored.
+        $user->unsetRelation('storePurchases');
+
         return $purchase;
     }
 
     /**
-     * Asks Google again about a stored purchase (a notification named it) and stores the answer.
+     * Asks Google again about a stored purchase (a notification named it, including a voided purchase: a refund or
+     * chargeback shows as an expired subscription or a cancelled product) and stores the answer.
      *
-     * @throws GooglePlayUnavailable
+     * @throws GooglePlayUnavailable when Google cannot be asked, or does not know a purchase that should still run
      */
     public function refresh(StorePurchase $purchase): void
     {
@@ -69,21 +73,22 @@ class GooglePlayPurchases
 
         if ($verified !== null) {
             $this->apply($purchase, $verified);
-        } elseif ($plan->isSubscription()) {
-            // Google forgets subscriptions some time after they end.
-            $purchase->update(['state' => StorePurchaseState::Expired]);
+
+            return;
         }
+
+        // Google forgets subscriptions some time after they end. One that should still run is never ended on a
+        // missing answer (a misconfiguration looks the same): it is retried instead.
+        if ($plan->isSubscription() && $purchase->expires_at?->isPast() !== false) {
+            $purchase->update(['state' => StorePurchaseState::Expired]);
+
+            return;
+        }
+
+        throw new GooglePlayUnavailable("Google Play does not know the stored purchase #{$purchase->id} ({$purchase->product_id}).");
     }
 
-    /**
-     * A refunded or charged back purchase (a voided purchase notification): no more access.
-     */
-    public function revoke(StorePurchase $purchase): void
-    {
-        $purchase->update(['state' => StorePurchaseState::Revoked]);
-    }
-
-    public function find(string $purchaseToken): ?StorePurchase
+    public function findByToken(string $purchaseToken): ?StorePurchase
     {
         return StorePurchase::query()
             ->where('store', Store::GooglePlay)
@@ -97,7 +102,7 @@ class GooglePlayPurchases
      */
     private function findOrCreate(User $user, string $productId, string $purchaseToken, VerifiedPurchase $verified): StorePurchase
     {
-        $purchase = $this->find($purchaseToken);
+        $purchase = $this->findByToken($purchaseToken);
 
         if ($purchase !== null) {
             return $purchase;
@@ -114,7 +119,7 @@ class GooglePlayPurchases
         try {
             $purchase->save();
         } catch (UniqueConstraintViolationException $e) {
-            return $this->find($purchaseToken) ?? throw $e;
+            return $this->findByToken($purchaseToken) ?? throw $e;
         }
 
         return $purchase;
@@ -144,8 +149,9 @@ class GooglePlayPurchases
 
         $this->acknowledge($purchase);
 
-        // A resubscribe, upgrade or downgrade: the purchase it replaces gives no access any more.
-        if ($verified->linkedPurchaseToken !== null) {
+        // A resubscribe, upgrade or downgrade: once the new purchase gives access, the one it replaces no longer does
+        // (a pending upgrade leaves the paid one running).
+        if ($verified->linkedPurchaseToken !== null && $verified->state->grantsAccess()) {
             StorePurchase::query()
                 ->where('store', Store::GooglePlay)
                 ->where('purchase_token', $verified->linkedPurchaseToken)
@@ -169,9 +175,11 @@ class GooglePlayPurchases
         }
 
         try {
-            $purchase->plan()?->isSubscription()
-                ? $this->api->acknowledgeSubscription($purchase->product_id, $purchase->purchase_token)
-                : $this->api->acknowledgeProduct($purchase->product_id, $purchase->purchase_token);
+            if ($purchase->plan()?->isSubscription() === true) {
+                $this->api->acknowledgeSubscription($purchase->product_id, $purchase->purchase_token);
+            } else {
+                $this->api->acknowledgeProduct($purchase->product_id, $purchase->purchase_token);
+            }
         } catch (GooglePlayUnavailable $e) {
             report($e);
 

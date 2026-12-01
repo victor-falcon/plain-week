@@ -275,28 +275,35 @@ like the rest of the App API; it works without a plan). `GooglePlayPurchases::ve
    unacknowledged for three days). A failed acknowledge is reported and retried by the next report or notification of
    the purchase; it never fails the request.
 4. A purchase that replaces another (`linkedPurchaseToken`: an upgrade, downgrade or resubscribe) marks the old row
-   `replaced`.
+   `replaced` once the new one gives access (a pending upgrade leaves the paid purchase running).
 5. Sends the [welcome email](#welcome-email) the first time the account has access.
 
 Answers:
 
-| Status | When                                                                                          |
-| ------ | --------------------------------------------------------------------------------------------- |
-| `200`  | `{ purchase: { productId, state, expiresAt }, account: { hasAccess, plan, free } }`           |
-| `422`  | Invalid request, or Google knows no purchase of that product with that token                  |
-| `409`  | The token is already linked to another account (a purchase gives access to one account)       |
-| `503`  | Google Play is not configured on the instance, or could not be reached: the app retries later |
-| `404`  | SaaS mode off (a self-hosted instance sells nothing)                                          |
+| Status | When                                                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | `{ purchase: { productId, state, expiresAt }, account: { hasAccess, plan, free } }`                                                   |
+| `422`  | Invalid request (Laravel's validation shape), or `code: purchase_not_found`: Google knows no purchase of that product with that token |
+| `409`  | `code: purchase_owned_by_another_account`: the token is already linked to another account                                             |
+| `503`  | `code: store_not_configured` (no service account on the instance) or `store_unavailable` (Google could not be reached): retry later   |
+| `404`  | SaaS mode off (a self-hosted instance sells nothing)                                                                                  |
 
+Every error has `message` and, except a plain validation error, a stable `code` for the app.
 `account` is what `GET /api/v1/me` answers, so the app can update its plan from this response alone. A pending
 purchase (paid in cash at a shop, for example) is stored as `pending` and gives no access until Google's notification
 says it is paid.
+
+A purchase gives access to one account: the first account that reports a token keeps it. Restoring the purchases on
+another Plain Week account answers `409`; there is no transfer (the app should say the purchase belongs to another
+account and offer to sign in with it). Purchases by Play license testers (`testPurchase`) count like real ones, so
+internal testing works against plainweek.eu.
 
 Google states map to `App\Billing\StorePurchaseState`: `ACTIVE` → `active`, `CANCELED` (auto-renew off) → `canceled`,
 `IN_GRACE_PERIOD` → `grace_period`, `ON_HOLD`, `PAUSED`, `PENDING`, and anything else → `expired`; for lifetime,
 `purchaseState` 0 → `active`, 2 → `pending`, 1 (refunded) → `revoked`. A store purchase gives access while its state is
 `active`, `canceled` or `grace_period` and, for a subscription, `expires_at` is in the future: a subscription ends on
-time even if a notification is lost.
+time even if a notification is lost. In its grace period a subscription keeps access past `expires_at` (Google may
+report the end of the paid period), until a notification puts it on hold, or at most 30 days.
 
 ### Entitlement
 
@@ -306,6 +313,10 @@ runs longest); `hasAccess()` and `plan()` include it as described in [Entitlemen
 it already has: a second subscription (`409` / "You already have this plan.") and, after a Play lifetime, lifetime.
 A Play subscriber may still buy lifetime on the web; the Play subscription then keeps renewing until cancelled in
 Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and manual grants only.
+
+Not handled yet: Settings › Billing on the web shows a Play subscriber's plan, but no renewal date or way to cancel
+(that happens in Google Play). Deleting the account deletes its `store_purchases` rows but does not cancel a Play
+subscription: the user cancels it in Google Play, and later notifications for it are ignored.
 
 ### Real-time developer notifications
 
@@ -317,10 +328,18 @@ constant time; `403` when wrong, `503` while it is not set). Each notification n
   is acknowledged and ignored: it is verified when the app reports it;
 - `subscriptionNotification` and `oneTimeProductNotification` (purchased, renewed, canceled, in grace period, on
   hold, recovered, paused, restarted, expired, revoked…): the purchase is verified again with Google and its row
-  updated, acknowledging it if it still needs it; a subscription Google no longer knows becomes `expired`;
-- `voidedPurchaseNotification` (refund or chargeback): the row becomes `revoked`, without asking Google.
+  updated, acknowledging it if it still needs it;
+- `voidedPurchaseNotification` (refund or chargeback): verified again too. A revoked subscription shows as expired and
+  a refunded lifetime as cancelled (`revoked`); a refund of one old order of a subscription that still runs changes
+  nothing.
 
-Any `2xx` acknowledges the message; when Google cannot be reached the answer is `503` and Pub/Sub retries it.
+A subscription Google no longer knows (`404`/`410`) becomes `expired` once its paid period is over; before that a
+missing answer is treated like an outage, since a wrong package or key looks the same, so a paying user never loses
+access to a misconfiguration.
+
+Any `2xx` acknowledges the message; when Google cannot be reached the answer is `503` and Pub/Sub retries it. The
+secret is in the URL, so keep query strings of `/google-play/rtdn` out of access logs (or rotate the token if they
+leak).
 
 ### Setup
 

@@ -54,7 +54,8 @@ final readonly class VerifiedPurchase
     }
 
     /**
-     * From a `ProductPurchase` (lifetime): `purchaseState` 0 purchased, 1 canceled (refunded), 2 pending.
+     * From a `ProductPurchase` (lifetime): `purchaseState` 0 purchased, 1 canceled (refunded), 2 pending. Anything
+     * else gives no access but never revokes.
      *
      * @param  array<string, mixed>  $purchase
      */
@@ -64,8 +65,8 @@ final readonly class VerifiedPurchase
             productId: $productId,
             state: match ((int) ($purchase['purchaseState'] ?? -1)) {
                 0 => StorePurchaseState::Active,
-                2 => StorePurchaseState::Pending,
-                default => StorePurchaseState::Revoked,
+                1 => StorePurchaseState::Revoked,
+                default => StorePurchaseState::Pending,
             },
             expiresAt: null,
             orderId: is_string($purchase['orderId'] ?? null) ? $purchase['orderId'] : null,

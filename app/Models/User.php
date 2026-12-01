@@ -214,12 +214,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      */
     public function plan(): ?Plan
     {
+        if (! config('saas.enabled')) {
+            return null;
+        }
+
+        $storePlan = $this->storePlan();
+
         return match (true) {
-            ! config('saas.enabled') => null,
-            $this->hasLifetime() => Plan::Lifetime,
-            $this->storePlan() === Plan::Lifetime => Plan::Lifetime,
+            $this->hasLifetime(), $storePlan === Plan::Lifetime => Plan::Lifetime,
             $this->subscribed('default') => app(StripeCatalog::class)->subscriptionPlan($this->subscription('default')?->stripe_price),
-            default => $this->storePlan(),
+            default => $storePlan,
         };
     }
 

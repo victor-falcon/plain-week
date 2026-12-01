@@ -12,8 +12,9 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Google Play real-time developer notifications, pushed by a Cloud Pub/Sub push subscription to
- * `/google-play/rtdn?token=<GOOGLE_PLAY_RTDN_TOKEN>`. Each one names a purchase: a stored one is verified again with
- * Google (or revoked, for a voided purchase). Any 2xx acknowledges the message; a 503 makes Pub/Sub retry it.
+ * `/google-play/rtdn?token=<GOOGLE_PLAY_RTDN_TOKEN>`. Each one (subscription, one-time product or voided purchase)
+ * names a purchase: a stored one is verified again with Google. Any 2xx acknowledges the message; a 503 makes Pub/Sub
+ * retry it.
  */
 class GooglePlayNotificationController extends Controller
 {
@@ -45,15 +46,9 @@ class GooglePlayNotificationController extends Controller
             ?? null;
 
         // A test notification, or a purchase the app has not reported yet: it is verified when the app does.
-        $purchase = is_string($token) ? $purchases->find($token) : null;
+        $purchase = is_string($token) ? $purchases->findByToken($token) : null;
 
         if ($purchase === null) {
-            return response()->noContent();
-        }
-
-        if (isset($notification['voidedPurchaseNotification'])) {
-            $purchases->revoke($purchase);
-
             return response()->noContent();
         }
 
@@ -62,7 +57,7 @@ class GooglePlayNotificationController extends Controller
         } catch (GooglePlayUnavailable $e) {
             report($e);
 
-            abort(503);
+            abort(503, 'Google Play could not be asked; retry later.');
         }
 
         return response()->noContent();

@@ -109,7 +109,10 @@ describe('verifying a purchase', function () {
     test('a purchase Google does not know, or of another product, is refused', function () {
         $this->play->subscribe('token-weekly', 'plainweek_weekly');
 
-        reportPlayPurchase('plainweek_monthly', 'token-unknown')->assertUnprocessable()->assertJsonValidationErrors('purchase_token');
+        reportPlayPurchase('plainweek_monthly', 'token-unknown')
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'purchase_not_found')
+            ->assertJsonValidationErrors('purchase_token');
         reportPlayPurchase('plainweek_monthly', 'token-weekly')->assertUnprocessable()->assertJsonValidationErrors('purchase_token');
         reportPlayPurchase('plainweek_lifetime', 'token-weekly')->assertUnprocessable()->assertJsonValidationErrors('purchase_token');
 
@@ -126,7 +129,9 @@ describe('verifying a purchase', function () {
         $other = User::factory()->create();
         reportPlayPurchase('plainweek_monthly', 'token-monthly', personalToken($other))->assertOk();
 
-        reportPlayPurchase('plainweek_monthly', 'token-monthly')->assertStatus(409);
+        reportPlayPurchase('plainweek_monthly', 'token-monthly')
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'purchase_owned_by_another_account');
 
         expect(StorePurchase::sole()->user_id)->toBe($other->id)
             ->and($this->user->fresh()->hasAccess())->toBeFalse();
@@ -168,7 +173,7 @@ describe('verifying a purchase', function () {
         $this->play->subscribe('token-monthly');
         $this->play->down = true;
 
-        reportPlayPurchase('plainweek_monthly', 'token-monthly')->assertStatus(503);
+        reportPlayPurchase('plainweek_monthly', 'token-monthly')->assertStatus(503)->assertJsonPath('code', 'store_unavailable');
 
         expect(StorePurchase::count())->toBe(0);
     });
@@ -183,9 +188,19 @@ describe('verifying a purchase', function () {
         expect(StorePurchase::firstWhere('product_id', 'plainweek_weekly')->state)->toBe(StorePurchaseState::Replaced);
     });
 
+    test('a pending replacement leaves the purchase it replaces running', function () {
+        $this->play->subscribe('token-weekly', 'plainweek_weekly');
+        reportPlayPurchase('plainweek_weekly', 'token-weekly')->assertOk();
+
+        $this->play->subscribe('token-monthly', overrides: ['linkedPurchaseToken' => 'token-weekly', 'subscriptionState' => 'SUBSCRIPTION_STATE_PENDING']);
+        reportPlayPurchase('plainweek_monthly', 'token-monthly')->assertOk()->assertJsonPath('account.plan', 'weekly');
+
+        expect(StorePurchase::firstWhere('product_id', 'plainweek_weekly')->state)->toBe(StorePurchaseState::Active);
+    });
+
     test('it answers 503 while Google Play is not configured and 404 with SaaS mode off', function () {
         config(['services.google_play.service_account_json' => null]);
-        reportPlayPurchase('plainweek_monthly', 'token')->assertStatus(503);
+        reportPlayPurchase('plainweek_monthly', 'token')->assertStatus(503)->assertJsonPath('code', 'store_not_configured');
 
         config(['saas.enabled' => false]);
         reportPlayPurchase('plainweek_monthly', 'token')->assertNotFound();
@@ -296,25 +311,45 @@ describe('real-time developer notifications', function () {
         expect($this->user->fresh()->hasAccess())->toBeFalse();
     });
 
-    test('an expiry, a hold or a subscription Google no longer knows end access', function (array $google) {
-        if ($google === []) {
-            unset($this->play->subscriptions['token-monthly']);
-        } else {
-            $this->play->subscribe('token-monthly', overrides: $google);
-        }
+    test('an expiry or a hold ends access', function (string $state) {
+        $this->play->subscribe('token-monthly', overrides: ['subscriptionState' => $state]);
 
         playSubscriptionNotification('token-monthly', 13)->assertNoContent(); // SUBSCRIPTION_EXPIRED
 
         expect($this->user->fresh()->hasAccess())->toBeFalse();
-    })->with([
-        'expired' => [['subscriptionState' => 'SUBSCRIPTION_STATE_EXPIRED']],
-        'on hold' => [['subscriptionState' => 'SUBSCRIPTION_STATE_ON_HOLD']],
-        'unknown to Google' => [[]],
-    ]);
+    })->with(['SUBSCRIPTION_STATE_EXPIRED', 'SUBSCRIPTION_STATE_ON_HOLD']);
 
-    test('a voided purchase (refund, chargeback) revokes it', function () {
+    test('a subscription Google no longer knows expires only once its paid period is over', function () {
+        unset($this->play->subscriptions['token-monthly']);
+
+        // Still paid: a missing answer looks like a misconfiguration, so Pub/Sub retries and access stays.
+        playSubscriptionNotification('token-monthly', 13)->assertStatus(503);
+        expect(StorePurchase::sole()->state)->toBe(StorePurchaseState::Active);
+
+        $this->travelTo(now()->addMonth()->addMinute());
+        playSubscriptionNotification('token-monthly', 13)->assertNoContent();
+        expect(StorePurchase::sole()->state)->toBe(StorePurchaseState::Expired);
+    });
+
+    test('in its grace period a subscription keeps access past its expiry, for at most 30 days', function () {
+        $this->play->subscribe('token-monthly', overrides: [
+            'subscriptionState' => 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD',
+            'lineItems' => [['productId' => 'plainweek_monthly', 'expiryTime' => now()->subDay()->toIso8601ZuluString()]],
+        ]);
+
+        playSubscriptionNotification('token-monthly', 6)->assertNoContent(); // SUBSCRIPTION_IN_GRACE_PERIOD
+
+        expect(StorePurchase::sole()->state)->toBe(StorePurchaseState::GracePeriod)
+            ->and($this->user->fresh()->hasAccess())->toBeTrue();
+
+        $this->travelTo(now()->addDays(29)->addMinute());
+        expect($this->user->fresh()->hasAccess())->toBeFalse();
+    });
+
+    test('a voided purchase (refund, chargeback) is verified again: a refunded lifetime is revoked', function () {
         $this->play->buy('token-lifetime');
         reportPlayPurchase('plainweek_lifetime', 'token-lifetime')->assertOk();
+        $this->play->buy('token-lifetime', overrides: ['purchaseState' => 1]);
 
         playNotification(['voidedPurchaseNotification' => [
             'purchaseToken' => 'token-lifetime', 'orderId' => 'GPA.9876-5432-1098-76543', 'productType' => 2, 'refundType' => 1,
@@ -322,6 +357,14 @@ describe('real-time developer notifications', function () {
 
         expect(StorePurchase::firstWhere('purchase_token', 'token-lifetime')->state)->toBe(StorePurchaseState::Revoked)
             ->and($this->user->fresh()->plan()?->value)->toBe('monthly');
+    });
+
+    test('a voided old order of a subscription that Google still shows active leaves it running', function () {
+        playNotification(['voidedPurchaseNotification' => [
+            'purchaseToken' => 'token-monthly', 'orderId' => 'GPA.1234-5678-9012-34567..0', 'productType' => 1, 'refundType' => 1,
+        ]])->assertNoContent();
+
+        expect(StorePurchase::sole()->state)->toBe(StorePurchaseState::Active);
     });
 
     test('a refunded lifetime product is revoked when re-verified', function () {
