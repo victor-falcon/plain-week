@@ -3,8 +3,13 @@ import { occurrenceId } from '@/lib/recurrence/expand';
 import { db, wipeLocalDatabase } from './database';
 import { demoIds } from './demo';
 import { seedDemoTasks } from './demo-tasks';
-import { queryPendingChangeCount, queryWeekTasks } from './queries';
 import {
+    countSavedTasks,
+    queryPendingChangeCount,
+    queryWeekTasks,
+} from './queries';
+import {
+    createTask,
     createUndoLog,
     deleteTask,
     duplicateTask,
@@ -207,5 +212,22 @@ describe('demo status', () => {
 
         expect((await demoIds()).has(task.id)).toBe(true);
         expect(await db.outbox.count()).toBe(0);
+    });
+});
+
+describe('countSavedTasks', () => {
+    it('counts live tasks, leaving out untouched demo tasks', async () => {
+        await seedDemoTasks(TODAY);
+        expect(await countSavedTasks()).toBe(0);
+
+        // Edited, a demo task is the user's.
+        await updateTask((await demoTask('Times go first')).id, {
+            text: 'Gym',
+        });
+        await createTask({ text: 'Dentist', date: TODAY });
+        const deleted = await createTask({ text: 'Gone', date: TODAY });
+        await deleteTask(deleted.id);
+
+        expect(await countSavedTasks()).toBe(2);
     });
 });

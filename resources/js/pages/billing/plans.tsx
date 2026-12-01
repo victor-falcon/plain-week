@@ -1,17 +1,16 @@
-import { Head, usePoll } from '@inertiajs/react';
-import { Lock } from 'lucide-react';
+import { Head, Link, usePoll } from '@inertiajs/react';
+import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AuthFootnote, AuthSubmit } from '@/components/auth/auth-form';
 import { LegalLinks } from '@/components/billing/legal-links';
-import { lifetimeBadge } from '@/components/billing/offers';
+import { monthlySavingBadge } from '@/components/billing/offers';
 import type { Offers } from '@/components/billing/offers';
 import {
     PromotionCodeField,
     usePromotionCode,
 } from '@/components/billing/promotion-code';
 import { FloatingCard } from '@/components/floating-card';
-import TextLink from '@/components/text-link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,11 +18,11 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { useCheckout } from '@/hooks/use-checkout';
 import { useLogout } from '@/hooks/use-logout';
+import { useSavedTaskCount } from '@/hooks/use-saved-task-count';
 import { chosenPlan, forgetChosenPlan } from '@/lib/landing';
-import { edit as editData } from '@/routes/data';
+import { home } from '@/routes';
 import type { Plan } from '@/types';
 import { t } from '@/lib/i18n';
-import { tRich } from '@/lib/i18n/rich';
 
 type Props = {
     plans: Offers;
@@ -114,26 +113,83 @@ function PlanOption({
     );
 }
 
+/** What every paid plan adds to a free account. */
+function Features() {
+    return (
+        <ul className="flex flex-col gap-2 px-0.5 text-sm">
+            {[
+                t('billing.featureUnlimited'),
+                t('billing.featureSync'),
+                t('billing.featureIntegrations'),
+            ].map((feature) => (
+                <li key={feature} className="flex items-center gap-2.5">
+                    <Check className="size-4 shrink-0" aria-hidden />
+                    {feature}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/** The button's text: the plan, its price and its period. */
+function checkoutLabel(plan: Plan, price: string | undefined): string {
+    if (price === undefined) {
+        return t('common.continue');
+    }
+
+    switch (plan) {
+        case 'monthly':
+            return t('billing.subscribeMonthly', { price });
+        case 'weekly':
+            return t('billing.subscribeWeekly', { price });
+        case 'lifetime':
+            return t('billing.buyLifetime', { price });
+    }
+}
+
+/** Under the button: how the plan renews (what app stores ask every paywall to say). */
+function renewalNote(plan: Plan): string {
+    switch (plan) {
+        case 'monthly':
+            return t('billing.renewsMonthly');
+        case 'weekly':
+            return t('billing.renewsWeekly');
+        case 'lifetime':
+            return t('billing.oneTimePayment');
+    }
+}
+
 /**
- * The paywall (SaaS mode), step 2 of signing up: an account without a paid
- * plan picks one here before it can sync. A floating card over the planner
- * that cannot be dismissed: without a plan the account has nowhere else to
- * go but Checkout or logging out. Guests never see it.
+ * The first plan selected: the one picked on the landing card before signing
+ * up, otherwise Monthly, or Weekly until Monthly has a price.
+ */
+function initialPlan(plans: Offers): Plan {
+    const chosen = chosenPlan();
+
+    const offered = chosen === 'monthly' ? Boolean(plans.monthly) : true;
+
+    if (chosen && offered) {
+        return chosen;
+    }
+
+    return plans.monthly ? 'monthly' : 'weekly';
+}
+
+/**
+ * The paywall (SaaS mode), like the native apps' plans step: Monthly
+ * (recommended) or Weekly, and a visible way out to the free account
+ * ("Continue free", back to the planner). Lifetime is not offered here. A
+ * floating card over the planner; guests never see it.
  */
 export default function Plans({ plans, processing }: Props) {
-    const { lifetime, weekly, monthly, featured } = plans;
-    // A plan picked on the landing card before signing up comes preselected (unless it is no longer offered).
-    const [plan, setPlan] = useState<Plan>(() => {
-        const chosen = chosenPlan();
-
-        return chosen && (chosen !== 'monthly' || monthly)
-            ? chosen
-            : 'lifetime';
-    });
+    const { weekly, monthly, featured } = plans;
+    // Read once: the plan picked on the landing card is forgotten on opening.
+    const [plan, setPlan] = useState<Plan>(() => initialPlan(plans));
     const { start, pending } = useCheckout();
     const planPrice = (plan === 'monthly' ? monthly : plans[plan])?.price;
     const promotion = usePromotionCode();
     const logOut = useLogout();
+    const savedTasks = useSavedTaskCount();
     const applied = promotion.appliedTo(plan);
 
     /**
@@ -186,26 +242,32 @@ export default function Plans({ plans, processing }: Props) {
             <Head title={t('billing.choosePlanTitle')} />
 
             <FloatingCard
-                title={t('billing.chooseYourPlan')}
-                description={t('billing.chooseYourPlanDescription')}
+                title={t('billing.plansTitle')}
+                description={
+                    // Nothing while the first local read is in progress, so the count never flashes in.
+                    savedTasks === undefined
+                        ? undefined
+                        : savedTasks > 0
+                          ? t('billing.plansDescription', {
+                                count: savedTasks,
+                            })
+                          : t('billing.plansDescriptionEmpty')
+                }
                 // Start on the chosen plan, not on "Log out".
                 onOpenAutoFocus={(event) => {
                     event.preventDefault();
                     document.getElementById(`plan-${plan}`)?.focus();
                 }}
                 toolbar={
-                    <>
-                        <span>{t('billing.stepTwoOfTwo')}</span>
-                        <Button
-                            variant="link"
-                            size="sm"
-                            className="h-auto px-0 text-muted-foreground"
-                            onClick={logOut}
-                            data-test="logout-button"
-                        >
-                            {t('auth.logOut')}
-                        </Button>
-                    </>
+                    <Button
+                        variant="link"
+                        size="sm"
+                        className="ms-auto h-auto px-0 text-muted-foreground"
+                        onClick={logOut}
+                        data-test="logout-button"
+                    >
+                        {t('auth.logOut')}
+                    </Button>
                 }
             >
                 {processing && <ProcessingNotice />}
@@ -216,23 +278,6 @@ export default function Plans({ plans, processing }: Props) {
                     aria-label={t('billing.plan')}
                     className="gap-4 pt-1"
                 >
-                    <PlanOption
-                        value="lifetime"
-                        name={t('billing.lifetime')}
-                        note={t('billing.lifetimeNote')}
-                        price={lifetime.price}
-                        priceNote={
-                            lifetime.regularPrice && (
-                                <span className="line-through">
-                                    <span className="sr-only">
-                                        {t('billing.regularPrice')}{' '}
-                                    </span>
-                                    {lifetime.regularPrice}
-                                </span>
-                            )
-                        }
-                        badge={lifetimeBadge(plans)}
-                    />
                     {monthly && (
                         <PlanOption
                             value="monthly"
@@ -240,6 +285,7 @@ export default function Plans({ plans, processing }: Props) {
                             note={t('billing.monthlyNote')}
                             price={monthly.price}
                             priceNote={t('billing.perMonth')}
+                            badge={monthlySavingBadge(plans)}
                         />
                     )}
                     <PlanOption
@@ -251,26 +297,9 @@ export default function Plans({ plans, processing }: Props) {
                     />
                 </RadioGroup>
 
-                <PromotionCodeField state={promotion} plan={plan} />
+                <Features />
 
-                <div className="flex justify-between gap-3 px-0.5 text-sm">
-                    <span className="text-muted-foreground">
-                        {t('billing.dueToday')}
-                    </span>
-                    <span className="flex items-baseline gap-2">
-                        {applied && (
-                            <span className="text-muted-foreground line-through">
-                                <span className="sr-only">
-                                    {t('billing.withoutTheCode')}{' '}
-                                </span>
-                                {planPrice}
-                            </span>
-                        )}
-                        <span className="font-bold" data-test="due-today">
-                            {applied?.price ?? planPrice}
-                        </span>
-                    </span>
-                </div>
+                <PromotionCodeField state={promotion} plan={plan} />
 
                 <div className="flex flex-col gap-3">
                     <AuthSubmit
@@ -281,34 +310,29 @@ export default function Plans({ plans, processing }: Props) {
                     >
                         {applied?.free
                             ? t('common.continue')
-                            : t('billing.continueToPayment')}
+                            : checkoutLabel(plan, applied?.price ?? planPrice)}
                     </AuthSubmit>
-                    <AuthFootnote className="flex items-center justify-center gap-1.5 text-xs">
-                        <Lock className="size-3" aria-hidden />
+                    <AuthFootnote className="text-xs" data-test="renewal-note">
                         {applied?.free
                             ? t('billing.nothingToPay')
-                            : t('billing.securePayment')}
+                            : renewalNote(plan)}
                     </AuthFootnote>
                 </div>
 
-                {/* Logging out wipes this account's local data, so the way back to free local use says so. */}
-                <AuthFootnote className="text-xs">
-                    {tRich('billing.notNow', {
-                        logout: (text) => (
-                            <Button
-                                variant="link"
-                                className="inline h-auto p-0 text-start text-xs whitespace-normal text-muted-foreground underline"
-                                onClick={logOut}
-                                data-test="not-now-logout"
-                            >
-                                {text}
-                            </Button>
-                        ),
-                        export: (text) => (
-                            <TextLink href={editData()}>{text}</TextLink>
-                        ),
-                    })}
-                </AuthFootnote>
+                <Button
+                    asChild
+                    variant="ghost"
+                    className="h-auto flex-col gap-0.5 rounded-2xl py-2.5"
+                >
+                    <Link href={home()} data-test="continue-free">
+                        <span className="text-base font-semibold">
+                            {t('billing.continueFree')}
+                        </span>
+                        <span className="text-xs font-normal text-muted-foreground">
+                            {t('billing.freeTierLimit')}
+                        </span>
+                    </Link>
+                </Button>
 
                 <LegalLinks />
             </FloatingCard>

@@ -3,7 +3,7 @@ import type { Plan } from '@/types';
 
 /** Set once a guest pressed "Start now": the landing card stays closed on this device. */
 const DISMISSED_KEY = 'plain-week.landing-dismissed';
-/** The plan a guest picked on the landing card, preselected on the plan choice after sign-up. */
+/** The plan a guest picked on the landing card (Monthly or Weekly), preselected on the plan choice after sign-up. */
 const CHOSEN_PLAN_KEY = 'plain-week.chosen-plan';
 
 const listeners = new Set<() => void>();
@@ -34,17 +34,21 @@ export const landingStore = {
     reopen: () => setDismissed(false),
 };
 
-export function rememberChosenPlan(plan: Plan) {
+/** What the landing card offers: Lifetime is only offered after declining these. */
+export type LandingPlan = Exclude<Plan, 'lifetime'>;
+
+export function rememberChosenPlan(plan: LandingPlan) {
     writeStorage('session', CHOSEN_PLAN_KEY, plan);
 }
 
-/** The plan picked on the landing card in this tab, if any. */
-export function chosenPlan(): Plan | null {
+/**
+ * The plan picked on the landing card in this tab, if any. A 'lifetime' left
+ * by an older landing card is ignored.
+ */
+export function chosenPlan(): LandingPlan | null {
     const plan = readStorage('session', CHOSEN_PLAN_KEY);
 
-    return plan === 'weekly' || plan === 'monthly' || plan === 'lifetime'
-        ? plan
-        : null;
+    return plan === 'weekly' || plan === 'monthly' ? plan : null;
 }
 
 export function forgetChosenPlan() {

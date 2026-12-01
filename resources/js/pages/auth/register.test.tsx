@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import Register from './register';
 
 let saasEnabled = false;
+let savedTasks: number | undefined = 0;
+
+vi.mock('@/hooks/use-saved-task-count', () => ({
+    useSavedTaskCount: () => savedTasks,
+}));
 
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
@@ -39,7 +44,39 @@ function renderPage(saas: boolean) {
 }
 
 describe('Register', () => {
-    afterEach(cleanup);
+    afterEach(() => {
+        cleanup();
+        savedTasks = 0;
+    });
+
+    it('asks to save the week in SaaS mode, with the tasks ready to save', () => {
+        savedTasks = 2;
+        renderPage(true);
+
+        expect(
+            screen.getByRole('dialog', { name: 'Save your week' }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                "Create your account so you don't lose it and have it on every device.",
+            ),
+        ).toBeTruthy();
+        expect(screen.getByText('2 tasks ready to save')).toBeTruthy();
+        expect(screen.queryByText(/Step 1 of 2/)).toBeNull();
+    });
+
+    it('leaves the count out without tasks, and outside SaaS mode', () => {
+        renderPage(true);
+        expect(screen.queryByText(/ready to save/)).toBeNull();
+        cleanup();
+
+        savedTasks = 4;
+        renderPage(false);
+        expect(
+            screen.getByRole('dialog', { name: 'Create your account' }),
+        ).toBeTruthy();
+        expect(screen.queryByText(/ready to save/)).toBeNull();
+    });
 
     it('asks how the user heard about Plain Week in SaaS mode', () => {
         renderPage(true);

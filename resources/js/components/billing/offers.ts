@@ -1,3 +1,4 @@
+import { monthlySavingPercent } from '@/lib/billing/free-tier';
 import type { Plan } from '@/types';
 import { t } from '@/lib/i18n';
 
@@ -59,4 +60,15 @@ export function lifetimeBadge(offers: Offers): string | undefined {
     return lifetime.discountPercent
         ? t('billing.launchPercent', { percent: lifetime.discountPercent })
         : undefined;
+}
+
+/** The badge on Monthly: what it saves over paying Weekly ("Save 38 %"), if anything. */
+export function monthlySavingBadge(offers: Offers): string | undefined {
+    const saving = offers.monthly
+        ? monthlySavingPercent(offers.weekly.price, offers.monthly.price)
+        : null;
+
+    return saving === null
+        ? undefined
+        : t('billing.savePercent', { percent: saving });
 }

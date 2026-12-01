@@ -25,8 +25,11 @@ let props: {
     canRegister: boolean;
 };
 
+const visit = vi.fn();
+
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
+    router: { visit: (...args: unknown[]) => visit(...args) },
     Link: ({
         children,
         href,
@@ -53,7 +56,8 @@ vi.mock('@inertiajs/react', () => ({
 
 const offers: Offers = {
     weekly: { price: '€2.99' },
-    lifetime: { price: '€16', regularPrice: '€64', discountPercent: 75 },
+    monthly: { price: '€7.99' },
+    lifetime: { price: '€49.99', regularPrice: null, discountPercent: null },
 };
 
 beforeEach(() => {
@@ -95,9 +99,8 @@ describe('Planner landing card', () => {
 
         expect(landing()).not.toBeNull();
         expect(await screen.findByText('€2.99')).not.toBeNull();
-        expect(screen.queryByText('€16')).not.toBeNull();
-        expect(screen.queryByText('€64')).not.toBeNull();
-        expect(screen.queryByText('Launch −75%')).not.toBeNull();
+        expect(screen.queryByText('€7.99')).not.toBeNull();
+        expect(screen.queryByText('Save 38 %')).not.toBeNull();
         expect(document.activeElement?.textContent).toBe('Start now');
     });
 
@@ -137,7 +140,7 @@ describe('Planner landing card', () => {
 
         render(<Planner />);
         const question = screen.getByRole('button', {
-            name: 'Is there a free trial?',
+            name: 'Is there a free plan?',
         });
 
         question.focus();
@@ -145,7 +148,7 @@ describe('Planner landing card', () => {
 
         expect(question.getAttribute('aria-expanded')).toBe('true');
         expect(
-            screen.queryByText(/The browser version is free forever/),
+            screen.queryByText(/A free account syncs your planner/),
         ).not.toBeNull();
     });
 
@@ -173,7 +176,7 @@ describe('Planner landing card', () => {
 
         expect(
             (await screen.findAllByText('Price shown at sign-up')).length,
-        ).toBe(2);
+        ).toBe(1);
     });
 
     it('shows again from the guest menu until the next load', () => {
@@ -424,9 +427,7 @@ describe('MCP announcement card', () => {
         props.account = { hasAccess: false, plan: null };
         renderPlanner();
 
-        expect(
-            screen.queryByText(/It comes with the sync plan/),
-        ).not.toBeNull();
+        expect(screen.queryByText(/It comes with a paid plan/)).not.toBeNull();
         expect(
             screen
                 .getByRole('link', { name: 'See plans' })
@@ -509,5 +510,50 @@ describe('MCP announcement card', () => {
         expect(
             window.localStorage.getItem('plain-week.mcp-announcement-seen'),
         ).toBe(null);
+    });
+});
+
+describe('A plan picked on the landing card', () => {
+    beforeEach(() => {
+        props.auth.user = { id: 7 };
+        visit.mockClear();
+        sessionStorage.setItem('plain-week.chosen-plan', 'monthly');
+    });
+
+    it('opens the plan choice after signing up, free', () => {
+        props.account = { hasAccess: false, plan: null };
+        renderPlanner();
+
+        expect(visit).toHaveBeenCalledOnce();
+        expect(visit.mock.calls[0][0]).toMatchObject({ url: '/plans' });
+        // The plan choice reads it, then forgets it.
+        expect(sessionStorage.getItem('plain-week.chosen-plan')).toBe(
+            'monthly',
+        );
+    });
+
+    it('ignores a Lifetime picked on an older landing card', () => {
+        sessionStorage.setItem('plain-week.chosen-plan', 'lifetime');
+        props.account = { hasAccess: false, plan: null };
+        renderPlanner();
+
+        expect(visit).not.toHaveBeenCalled();
+    });
+
+    it('waits while a task link is open', () => {
+        props.account = { hasAccess: false, plan: null };
+        setUrl('http://localhost:3000/?task=abc');
+        renderPlanner();
+        setUrl('http://localhost:3000/');
+
+        expect(visit).not.toHaveBeenCalled();
+    });
+
+    it('is forgotten by an account that already has a plan', () => {
+        props.account = { hasAccess: true, plan: 'monthly' };
+        renderPlanner();
+
+        expect(visit).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('plain-week.chosen-plan')).toBeNull();
     });
 });

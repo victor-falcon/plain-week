@@ -3,12 +3,8 @@ import { Check, Code, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppLogoIcon from '@/components/app-logo-icon';
-import { lifetimeBadge } from '@/components/billing/offers';
-import type {
-    FeaturedCode,
-    Offers,
-    SoldOutCode,
-} from '@/components/billing/offers';
+import { monthlySavingBadge } from '@/components/billing/offers';
+import type { FeaturedCode, Offers } from '@/components/billing/offers';
 import { FloatingCard } from '@/components/floating-card';
 import { AgentPrompts } from '@/components/mcp-announcement/agent-prompts';
 import {
@@ -22,11 +18,11 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePlanPrices } from '@/hooks/use-plan-prices';
 import { landingStore, rememberChosenPlan } from '@/lib/landing';
+import type { LandingPlan } from '@/lib/landing';
 import { REPOSITORY_URL } from '@/lib/project';
 import { cn } from '@/lib/utils';
 import { login, register } from '@/routes';
 import { privacy, terms } from '@/routes/legal';
-import type { Plan } from '@/types';
 import { t } from '@/lib/i18n';
 
 const SELF_HOSTING_URL = `${REPOSITORY_URL}/blob/main/docs/self-hosting.md`;
@@ -77,8 +73,8 @@ function questions() {
             mcp: true,
         },
         {
-            question: t('landing.questionTrial'),
-            answer: t('landing.answerTrial'),
+            question: t('landing.questionFree'),
+            answer: t('landing.answerFree'),
         },
     ];
 }
@@ -248,26 +244,6 @@ function FeaturedCodeLine({ featured }: { featured: FeaturedCode }) {
     );
 }
 
-/** Under the featured code: a code that has run out, struck through, never usable. */
-function SoldOutLine({ soldOut }: { soldOut: SoldOutCode }) {
-    return (
-        <div
-            className="flex flex-col gap-1 border-t border-dashed pt-2.5 text-[0.8125rem] text-muted-foreground"
-            data-test="sold-out-code"
-        >
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <span className="font-mono text-xs tracking-wide line-through">
-                    {soldOut.code}
-                </span>
-                <Badge variant="secondary" className="text-muted-foreground">
-                    {t('landing.soldOut')}
-                </Badge>
-            </span>
-            <span>{t('landing.freeForFounders')}</span>
-        </div>
-    );
-}
-
 function PlanCard({
     plan,
     name,
@@ -277,10 +253,10 @@ function PlanCard({
     action,
     badge,
     featured,
-    soldOut,
+    emphasis = 'regular',
     className,
 }: {
-    plan: Plan;
+    plan: LandingPlan;
     name: string;
     /** Null while loading, undefined when unavailable. */
     price: string | null | undefined;
@@ -290,11 +266,11 @@ function PlanCard({
     badge?: string;
     /** The featured code, when it is for this plan. */
     featured?: FeaturedCode;
-    /** A code that has run out, shown after the featured one. */
-    soldOut?: SoldOutCode;
+    /** `highlighted`: the recommended plan. */
+    emphasis?: 'highlighted' | 'regular';
     className?: string;
 }) {
-    const highlighted = plan === 'lifetime';
+    const highlighted = emphasis === 'highlighted';
     // Sign-up closed (REGISTRATION_ENABLED=false): the plans are shown without a way in.
     const { canRegister } = usePage().props;
 
@@ -335,7 +311,6 @@ function PlanCard({
                 {note}
             </span>
             {featured && <FeaturedCodeLine featured={featured} />}
-            {soldOut && <SoldOutLine soldOut={soldOut} />}
             {canRegister && (
                 <Button
                     asChild
@@ -367,27 +342,60 @@ function StruckPrice({ label, price }: { label: string; price: string }) {
     );
 }
 
+/**
+ * The plans, like the native apps' paywall: Monthly first and recommended
+ * (Weekly takes its place until Monthly has a price), then Weekly, and what a
+ * free account gets. Lifetime is never offered here: only after declining
+ * these (the one-time offer after "Continue free").
+ */
 function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
     const known = offers === 'unavailable' ? undefined : offers;
     const loading = known === null;
-    const lifetime = known?.lifetime;
     const code = known?.featured ?? undefined;
     const weeklyCode = code?.plan === 'weekly' ? code : undefined;
     const monthly = known?.monthly ?? undefined;
     const monthlyCode = code?.plan === 'monthly' ? code : undefined;
-    const lifetimeCode = code?.plan === 'lifetime' ? code : undefined;
-    // The code replaces the launch discount, so it is compared to the regular price.
-    const lifetimeWithoutCode = lifetime?.regularPrice ?? lifetime?.price;
+    // Weekly leads (highlighted, its own row) once Monthly is known to have no price.
+    const weeklyLeads = !loading && !monthly;
 
     return (
         <section className="flex flex-col gap-4 pt-2">
             <div className="flex flex-col gap-2">
-                <SectionTitle>{t('landing.syncTitle')}</SectionTitle>
+                <SectionTitle>{t('landing.plansTitle')}</SectionTitle>
                 <p className="text-sm text-muted-foreground">
-                    {t('landing.syncDescription')}
+                    {t('landing.plansDescription')}
                 </p>
             </div>
             <div className="grid gap-4 pt-1 sm:grid-cols-2 sm:gap-3">
+                {/* Only once its price exists in Stripe (a skeleton while loading); Weekly then takes the full row. */}
+                {(loading || monthly) && (
+                    <PlanCard
+                        plan="monthly"
+                        name={t('billing.monthly')}
+                        price={
+                            loading
+                                ? null
+                                : (monthlyCode?.price ?? monthly?.price)
+                        }
+                        priceNote={
+                            monthlyCode && monthly ? (
+                                <StruckPrice
+                                    label={t('billing.withoutTheCode')}
+                                    price={monthly.price}
+                                />
+                            ) : (
+                                <span className="text-sm text-muted-foreground">
+                                    {t('landing.perMonthShort')}
+                                </span>
+                            )
+                        }
+                        note={t('billing.monthlyNote')}
+                        action={t('landing.chooseMonthly')}
+                        badge={known ? monthlySavingBadge(known) : undefined}
+                        featured={monthlyCode}
+                        emphasis="highlighted"
+                    />
+                )}
                 <PlanCard
                     plan="weekly"
                     name={t('billing.weekly')}
@@ -411,65 +419,13 @@ function Pricing({ offers }: { offers: Offers | null | 'unavailable' }) {
                     note={t('billing.weeklyNote')}
                     action={t('landing.chooseWeekly')}
                     featured={weeklyCode}
-                />
-                {/* Only once its price exists in Stripe; Lifetime then takes the full row below. */}
-                {monthly && (
-                    <PlanCard
-                        plan="monthly"
-                        name={t('billing.monthly')}
-                        price={monthlyCode?.price ?? monthly.price}
-                        priceNote={
-                            monthlyCode ? (
-                                <StruckPrice
-                                    label={t('billing.withoutTheCode')}
-                                    price={monthly.price}
-                                />
-                            ) : (
-                                <span className="text-sm text-muted-foreground">
-                                    {t('landing.perMonthShort')}
-                                </span>
-                            )
-                        }
-                        note={t('billing.monthlyNote')}
-                        action={t('landing.chooseMonthly')}
-                        featured={monthlyCode}
-                    />
-                )}
-                <PlanCard
-                    plan="lifetime"
-                    name={t('billing.lifetime')}
-                    price={
-                        loading
-                            ? null
-                            : (lifetimeCode?.price ?? lifetime?.price)
-                    }
-                    priceNote={
-                        lifetimeCode && lifetimeWithoutCode ? (
-                            <StruckPrice
-                                label={t('billing.withoutTheCode')}
-                                price={lifetimeWithoutCode}
-                            />
-                        ) : (
-                            lifetime?.regularPrice && (
-                                <StruckPrice
-                                    label={t('billing.regularPrice')}
-                                    price={lifetime.regularPrice}
-                                />
-                            )
-                        )
-                    }
-                    note={
-                        lifetimeCode?.free
-                            ? t('landing.freeForFoundersSynced')
-                            : t('billing.lifetimeNote')
-                    }
-                    action={t('landing.getLifetime')}
-                    badge={known ? lifetimeBadge(known) : undefined}
-                    featured={lifetimeCode}
-                    soldOut={known?.soldOut ?? undefined}
-                    className={monthly ? 'sm:col-span-2' : undefined}
+                    emphasis={weeklyLeads ? 'highlighted' : 'regular'}
+                    className={weeklyLeads ? 'sm:col-span-2' : undefined}
                 />
             </div>
+            <p className="text-sm" data-test="landing-free-tier">
+                {t('landing.freeTier')}
+            </p>
             <p className="text-xs text-muted-foreground">
                 {t('landing.pricesIncludeVat')}
             </p>
@@ -622,7 +578,7 @@ export function LandingCard() {
                     {t('landing.freeInBrowser')}
                     <span className="max-sm:hidden">
                         {' '}
-                        {t('landing.syncIsPaid')}
+                        {t('landing.freeAccountShort')}
                     </span>
                 </p>
             </div>
