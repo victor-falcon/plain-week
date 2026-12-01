@@ -7,43 +7,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-01
+
 ### Added
 
-- **One-time Lifetime offer (SaaS mode).** The first "Continue free" of an account on the paywall shows the Lifetime
-  offer ("Pay once and forget about it") before the planner, once per account (`POST /billing/lifetime-offer/seen` sets
-  `users.lifetime_offer_seen_at`).
-- **Celebration after paying (SaaS mode).** Back from a successful payment, the planner shows "It's yours, {name}!"
-  with the plan now active, instead of a toast. Also once the paywall's "Confirming your payment…" polling ends.
+- **Free accounts (SaaS mode).** An account without a plan now opens the planner and syncs, on the web and in the
+  native apps: `/` no longer redirects to `/plans`, and `/sync/*` and `/api/v1/sync/*` no longer answer `402`. A free
+  account may create up to 5 new tasks per ISO week (Monday to Sunday in its time zone; a new series counts as one
+  task, exception rows and tombstones do not, and tasks made before signing up, a guest's tasks pushed by the first
+  sync, never count). New tasks over the limit are listed in the push response's `limited` and not stored, while
+  edits, completions and deletes always pass. The shared `account` prop and `GET /api/v1/me` gain
+  `account.free: { weeklyLimit, createdThisWeek, resetsAt }`. Google Calendar, the ICS feed and the MCP server stay
+  paid.
+- **Free accounts in the web planner (SaaS mode).** Before a new task is made (the new-task row, Duplicate) the
+  planner estimates the week's count locally, offline too: the 6th task is kept as a draft and a limit sheet offers
+  the plans (Monthly preselected, Weekly, Lifetime) with "Not now". The draft becomes a task once the account has a
+  plan, or when the limit comes back the next week. Tasks the server still refuses over the limit stay on the device,
+  held back from sync until the account has a plan or the week starts over. The account menu offers "Choose a plan",
+  and Settings › Billing shows "Free plan" with the week's count. Guests and self-hosted instances never see a limit.
+- **Web Push for every account (SaaS mode).** Free accounts can open Settings › Notifications, subscribe a browser and
+  get their reminders.
 - **Notifications prompt.** The first time a signed-in user gives a task a time, on an instance with Web Push, the
   planner asks "Remind you before «task»?": "Remind me" turns notifications on for this device, "Not now" is remembered
   on this device.
-
-- **`users.lifetime_offer_seen_at`.** A nullable timestamp that records when the account was shown the one-time
-  Lifetime offer, so it is shown only once. Nothing reads or writes it yet.
-- **Sign in with Apple and Google from the apps.** `POST /api/v1/auth/native` takes the ID token the app got from Sign
-  in with Apple or Google Sign-In, verifies it against the provider's keys, finds, links (by verified email) or creates
-  the account, and returns the same OAuth tokens as the browser flow. `GET /api/v1/auth/providers` tells the app which
-  buttons to show. Configure the allowed app ids with `APPLE_CLIENT_IDS` (the official iOS app by default) and
-  `GOOGLE_CLIENT_IDS` (off by default).
-- **Delete the account from the apps.** `DELETE /api/v1/me` deletes the account like Settings › Profile, with a native
-  app's token only (AI agents can't).
-- **Email prefill.** `/oauth/authorize?...&login_hint=<email>` fills in the email on the login and sign-up pages.
 - **Monthly plan (SaaS mode).** A third plan next to Weekly and Lifetime: the same Stripe subscription on the price
   with the lookup key `plainweek_monthly` (`STRIPE_PRICE_MONTHLY`). The paywall, the landing card and Settings › Billing
   offer it only once that price exists in Stripe, so nothing changes until it is created. `account.plan` (web and
   `GET /api/v1/me`) can now be `monthly`.
-- **Free accounts on the App API (SaaS mode).** The native apps can sync an account without a plan: `/api/v1/sync/*`
-  no longer answers `402`. A free account may create up to 5 new tasks per ISO week (Monday to Sunday in its time
-  zone; a new series counts as one task, exception rows and tombstones do not); new tasks over the limit are listed in
-  the push response's `limited` and not stored, while edits, completions and deletes always pass. `GET /api/v1/me`
-  gains `account.free: { weeklyLimit, createdThisWeek, resetsAt }`.
-- **Free accounts on the web (SaaS mode).** An account without a plan opens the planner and syncs on the web like in
-  the apps: `/` no longer redirects to `/plans` and `/sync/*` no longer answers `402`; new tasks are limited to 5 per
-  ISO week. Tasks made before signing up (a guest's tasks pushed by the first sync) never count, on the web and in the
-  apps. The shared `account` prop gains `free: { weeklyLimit, createdThisWeek, resetsAt }`. Google Calendar, the ICS
-  feed and the MCP server stay paid.
-- **Web Push for every account (SaaS mode).** Free accounts can open Settings › Notifications, subscribe a browser and
-  get their reminders.
+- **One-time Lifetime offer (SaaS mode).** The first "Continue free" of an account on the paywall shows the Lifetime
+  offer ("Pay once and forget about it") before the planner, once per account: `POST /billing/lifetime-offer/seen`
+  sets the new nullable `users.lifetime_offer_seen_at`.
+- **Celebration after paying (SaaS mode).** Back from a successful payment, the planner shows "It's yours, {name}!"
+  with the plan now active, instead of a toast. Also once the paywall's "Confirming your payment…" polling ends.
 - **Google Play purchases (SaaS mode).** The Android app reports a purchase to `POST /api/v1/billing/google-play`; the
   server verifies it with the Google Play Developer API (a service account: `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` or
   `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH`, `GOOGLE_PLAY_PACKAGE_NAME`), acknowledges it and stores it in the new
@@ -58,23 +53,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   refused (`409`). App Store Server Notifications v2 at `POST /webhooks/app-store` keep renewals, expirations, refunds
   and revocations current. An active App Store subscription or lifetime gives access everywhere and lifts the free
   tier. See docs/saas.md, "App Store".
-- **Free accounts in the web planner (SaaS mode).** An account without a plan syncs on the web too. Before a new task
-  is made (the new-task row, Duplicate) the planner estimates the week's count locally, offline too: the 6th task is
-  kept as a draft and a limit sheet offers the plans (Monthly preselected, Weekly, Lifetime) with "Not now". The draft
-  becomes a task once the account has a plan, or when the limit comes back the next week. Tasks the server still refuses over the limit stay on the device, held
-  back from sync until the account has a plan or the week starts over. Guests and self-hosted instances never see a
-  limit. Settings › Billing shows "Free plan" with the week's count.
+- **Sign in with Apple and Google from the apps.** `POST /api/v1/auth/native` takes the ID token the app got from Sign
+  in with Apple or Google Sign-In, verifies it against the provider's keys, finds, links (by verified email) or creates
+  the account, and returns the same OAuth tokens as the browser flow. `GET /api/v1/auth/providers` tells the app which
+  buttons to show. Configure the allowed app ids with `APPLE_CLIENT_IDS` (the official iOS app by default) and
+  `GOOGLE_CLIENT_IDS` (off by default).
+- **Delete the account from the apps.** `DELETE /api/v1/me` deletes the account like Settings › Profile, with a native
+  app's token only (AI agents can't).
+- **Email prefill.** `/oauth/authorize?...&login_hint=<email>` fills in the email on the login and sign-up pages.
 
 ### Changed
 
-- The planner no longer sends an account without a plan to `/plans`: it syncs as a free account, and the account
-  menu offers "Choose a plan". A `402` from the sync endpoints only pauses sync (grey dot).
 - **Plans and sign-up read like the apps (SaaS mode).** The plan choice is "Your week, without limits" with the tasks
   already saved: Monthly first and preselected ("Save 38 %"), then Weekly, the benefits, a button with the price and
   period ("Subscribe for €7.99 a month"), how it renews, and a visible "Continue free" (5 tasks a week) back to the
   planner. The sign-up card is "Save your week" with "N tasks ready to save", and neither card counts steps any more.
   The landing card recommends Monthly with Weekly next to it, no longer offers Lifetime (it is only offered after
-  declining them), and says what a free account gets; its copy and FAQ no longer say sync is paid only. A plan picked on the landing card opens the plan choice once the new account reaches the planner.
+  declining them), and says what a free account gets; its copy and FAQ no longer say sync is paid only. A plan picked
+  on the landing card opens the plan choice once the new account reaches the planner.
+- **New prices on the hosted Plain Week.** Weekly €2.99, Monthly €7.99 (recommended) and Lifetime €49.99 (the
+  one-time offer). Prices are Stripe configuration (the `plainweek_*` lookup keys), not code: other SaaS instances
+  show whatever their own Stripe prices say.
+- A `402` from the sync endpoints (an older server) only pauses sync (grey dot) instead of sending the planner to
+  `/plans`.
 - The terms of service describe the Monthly plan and cancelling any subscription.
 - **Smart input reads weekdays, today/tomorrow and 12-hour times, at the start or the end.** A new task's text now
   understands "today"/"hoy", "tomorrow"/"mañana", "the day after tomorrow"/"pasado mañana" and weekdays
@@ -670,7 +671,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/victor-falcon/plain-week/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/victor-falcon/plain-week/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/victor-falcon/plain-week/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/victor-falcon/plain-week/compare/v0.4.2...v0.4.3

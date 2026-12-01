@@ -796,7 +796,8 @@ while the MCP server is off (`MCP_ENABLED=false`, `mcpUrl` null) the MCP URL, th
 are hidden. One small `Heading` ("Agents & apps", "Let AI agents like Claude and apps read and plan your week"), then:
 
 - **Agents and apps need a paid plan** (SaaS mode, account without a plan): an `Alert` with a lucide icon and a link to
-  `/plans`. Everything below still works; agents get the paywall error and apps a `402` until there is a plan.
+  `/plans`. Everything below still works; agents get the paywall error until there is a plan, while apps sync as a
+  [free account](./saas.md#free-accounts).
 - **MCP server URL**: a `Card` with the URL in a `CopyField`.
 - **Connect an agent or app**: a `Card` with `Tabs` (the list scrolls sideways on narrow screens). "Claude" lists the custom
   connector steps for claude.ai and Claude Desktop (OAuth, no token); "Claude Code" is the
