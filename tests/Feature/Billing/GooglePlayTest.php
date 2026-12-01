@@ -14,6 +14,8 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     usePassportKeys();
     enableSaas(monthly: true);
+    // A fixed clock: expiries are compared to the second.
+    $this->travelTo(new DateTimeImmutable('2026-12-02T12:00:00Z'));
     Mail::fake();
     $this->play = useGooglePlay();
     $this->user = User::factory()->create();
