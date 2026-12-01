@@ -46,9 +46,11 @@ export default function Agents({
     activity,
 }: Props) {
     const { props, flash } = usePage();
-    const needsPlan = props.account?.hasAccess === false;
     const newToken = (flash?.newToken as NewToken | undefined) ?? null;
     const mcpOn = mcpUrl !== null;
+    // Only AI agents (MCP) are paid: apps sync as a free account (`account.free`, SaaS mode without a plan), so
+    // without the MCP server there is nothing to buy here.
+    const freeTier = props.account?.free ?? null;
     // Only MCP tool calls are logged; without the server, only past entries are worth showing.
     const showActivity = mcpOn || activity.entries.length > 0;
 
@@ -69,22 +71,16 @@ export default function Agents({
                     )}
                 />
 
-                {needsPlan && (
+                {mcpOn && freeTier && (
                     <Alert data-test="agents-needs-plan">
                         <CircleAlert />
                         <AlertTitle>
-                            {t(
-                                mcpOn
-                                    ? 'settings.agents.needsPlanTitle'
-                                    : 'settings.agents.needsPlanTitleApiOnly',
-                            )}
+                            {t('settings.agents.needsPlanTitle')}
                         </AlertTitle>
                         <AlertDescription>
                             <p>
                                 {tRich(
-                                    mcpOn
-                                        ? 'settings.agents.needsPlan'
-                                        : 'settings.agents.needsPlanApiOnly',
+                                    'settings.agents.needsPlan',
                                     {
                                         plan: (text) => (
                                             <Link
@@ -95,6 +91,7 @@ export default function Agents({
                                             </Link>
                                         ),
                                     },
+                                    { limit: freeTier.weeklyLimit },
                                 )}
                             </p>
                         </AlertDescription>

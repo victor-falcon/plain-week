@@ -76,6 +76,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   show whatever their own Stripe prices say.
 - A `402` from the sync endpoints (an older server) only pauses sync (grey dot) instead of sending the planner to
   `/plans`.
+- **Settings › Agents & apps says only AI agents are paid (SaaS mode).** Without a plan, the alert now reads "AI agents
+  need a paid plan" and says apps work on the free plan with up to 5 new tasks a week, instead of saying agents and
+  apps both need a plan. With the MCP server off the page shows no plan alert.
 - The terms of service describe the Monthly plan and cancelling any subscription.
 - **Smart input reads weekdays, today/tomorrow and 12-hour times, at the start or the end.** A new task's text now
   understands "today"/"hoy", "tomorrow"/"mañana", "the day after tomorrow"/"pasado mañana" and weekdays

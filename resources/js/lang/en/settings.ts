@@ -247,13 +247,10 @@ export const settings = {
         'Let AI agents like Claude and apps read and plan your week',
     /** Shown while the instance has the MCP server off. */
     'settings.agents.descriptionApiOnly': 'Let apps read and plan your week',
-    'settings.agents.needsPlanTitle': 'Agents and apps need a paid plan',
-    'settings.agents.needsPlanTitleApiOnly': 'Apps need a paid plan',
-    /** `<plan>` wraps the link to the plans page. */
+    'settings.agents.needsPlanTitle': 'AI agents need a paid plan',
+    /** `<plan>` wraps the link to the plans page; `{limit}` is the free plan's weekly limit on new tasks. */
     'settings.agents.needsPlan':
-        'You can set up a connection now; agents and apps can use your planner once you <plan>choose a plan</plan>.',
-    'settings.agents.needsPlanApiOnly':
-        'You can set up a connection now; apps can use your planner once you <plan>choose a plan</plan>.',
+        'Apps work on the free plan, with up to {limit} new tasks a week. You can set up an agent now; it can use your planner once you <plan>choose a plan</plan>.',
     'settings.agents.url.title': 'MCP server URL',
     'settings.agents.url.description':
         'Plain Week is an MCP server: add this URL to any agent that supports remote MCP servers.',
