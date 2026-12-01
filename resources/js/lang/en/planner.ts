@@ -111,7 +111,8 @@ export const planner = {
     'planner.previousWeek': 'Previous week',
     'planner.nextWeek': 'Next week',
     'planner.addedTo': 'Added to {weekday} {date}',
-    'planner.smartTitleHint': 'Start with a day or a time, add #label anywhere',
+    'planner.smartTitleHint':
+        'Add a day or a time at the start or end, #label anywhere',
     'planner.smartTitleChips': 'Will be added with',
     'planner.labelSuggestions': 'Labels',
     /** {query} is what was typed after #. */

@@ -628,7 +628,34 @@ result's `text`, `date`, `time` and `color`.
   anywhere ("Gym #pink now", "#pink 31 Dec Gym"); matching ignores case, spaces and hyphens and the color id always
   matches, even after a rename. Later tags and `#words` naming no label stay as text (hashtags keep working). A tag
   that would leave the task without a title ("#pink", "17:30 #pink" keeps the time as text) stays as text too.
-- **Then a leading date and time**, in either order, on what is left (see `smart-date.ts` and `smart-time.ts`).
+- **Then a date and a time at either end** of what is left: first at the start, in either order ("31 Dec 17:30 Gym",
+  "17:30 jueves Gym"), then at the end, in either order ("Dentista jueves 16:00", "Gym 4pm tomorrow"), each taken at
+  most once (a date at the start wins over one at the end, which stays as text). Never from the middle of the text, and
+  never the last word: a task keeps a title ("jueves" alone stays text). `smart-phrase.ts` cuts the edge into phrases
+  of up to five whole words (lowercased, NFC), longest first, and hands each to `readSmartDate` (`smart-date.ts`) or
+  `readSmartTime` (`smart-time.ts`) with the word before it (null at the start). A comma or semicolon between the title
+  and a trailing phrase leaves with it ("Dentist, tomorrow 4pm" → "Dentist").
+- **Date phrases.** "DD MMM" (English or Spanish month, short or full, optional dot; the next occurrence on or after
+  today, 29 February going to the next leap year); "today"/"hoy", "tomorrow"/"mañana", "(the) day after
+  tomorrow"/"pasado mañana"; a weekday, full or short ("monday"/"mon", "lunes"/"lun", "jue."). Any of them may be led
+  by a word that belongs to it and leaves the title with it: "for", "by", "until", "due", "para", "hasta", "de" ("Plan
+  for today", "Tareas de hoy"), and before a weekday or "DD MMM" also "on", "this", "el", "este", "del", "para el",
+  "hasta el" ("Reunión del lunes", "Pay rent on 5 dec"). A short weekday at the end needs such a prefix ("Cena el
+  vie"; "Lunch with Dom" stays text). A weekday is the next one **on or after today**: today counts, a day still
+  ahead this week is this week's, and a day already gone is next week's (typed on a Thursday, "jueves" is today,
+  "miércoles" next Wednesday, "viernes" tomorrow). It is relative to today, never to the week on screen, the same rule as "DD MMM"; a
+  task dated away from its list says where it went. Short forms that are common words are left out ("sun", "sat",
+  "mar"), and after a word that makes the day part of the sentence ("every", "other", "next", "and", "or"; "cada",
+  "todos", "los", "la", "esta", "media", "próximo", "y", "o"…) or after another weekday, a weekday or relative word
+  with no prefix stays as text: "Correr por la mañana", "Gym todos los lunes", "Yoga martes y jueves". The words are
+  data per language (`DATE_WORDS`), and both languages are always read. Known limits: a leading word is read even when
+  it starts a sentence ("Hoy es el cumpleaños de Ana" → today, "es el cumpleaños de Ana"), a number and a month word
+  at either end are a date ("Buy 2 may"), and "next Monday" is not read.
+- **Time phrases.** 24-hour "17:30", "9:05", "16h", "16h30", "16:30h"; 12-hour "4pm", "4 pm", "4:30pm", "4:30 p.m."
+  (12am midnight, 12pm noon); optionally led by "at", "a las" or "a la", which also allow a bare hour ("a las 9").
+  Minutes take two digits and the `h` forms two-digit hours, so a duration stays as text ("Estudiar 2h", "Run 1h30");
+  at the end, a one-digit "H:mm" needs a prefix ("Read John 3:16" stays, "Call at 9:30" is read). An impossible time
+  ("25:00", "13pm") stays as text.
 - **Ranges.** `ranges.date`, `ranges.time` and `ranges.label` are `{ start, end }` offsets in the original input, for
   the marks drawn in place (see [style.md](./style.md#smart-title-in-the-new-task-row)).
 - **In-progress tag.** `tag` is the `#word` the input ends with (no whitespace after it), with its `query` (possibly

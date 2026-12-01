@@ -443,8 +443,9 @@ translated planner stays translated offline. After you change a file, open the a
 
 **Not translated:** the terms and privacy pages of the hosted service (SaaS mode), the offline fallback page
 (`/offline.html`), the founder's welcome email (SaaS mode, English or Spanish), the MCP tool descriptions that AI agents
-read, and typed dates in the task input ("tomorrow", "fri"), which stay English words. A file that is not valid JSON
-is ignored and logged as a warning, so a typo never takes the instance down.
+read, and the dates and times typed in the task input ("tomorrow", "jueves", "4pm"), which are read in English and
+Spanish whatever the language. A file that is not valid JSON is ignored and logged as a warning, so a typo never takes
+the instance down.
 
 With Docker Compose, mount a directory there, for example `./translations:/app/storage/translations:ro`. In Coolify,
 add a **Directory Mount** (or one **File Mount** per language) to the `plainweek` service at

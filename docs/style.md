@@ -339,13 +339,12 @@ Row behaviour:
 
 - The empty row is an `Input` that adds a task: Enter creates it and keeps focus in the empty row (now right below
   the new task), Esc cancels and leaves the list (blurs, also right after an Enter), leaving the row with text also
-  creates it. A leading 24-hour time becomes the task time
-  ("17:30 Gym" → time `17:30`, text "Gym"; `lib/planner/smart-time.ts`). A leading "DD MMM" date becomes the task
-  date ("31 Dec Gym" → 31 December, text "Gym"; `lib/planner/smart-date.ts`): English or Spanish month, short or full,
-  any case, optional dot ("5 ene."), year of the next occurrence (today counts, 29 Feb goes to the next leap year).
-  Date and time combine in either order ("31 Dec 17:30 Gym", "17:30 31 Dec Gym"; `lib/planner/smart-input.ts`). Both
-  need text after them; an impossible one ("31 Feb Gym", "25:00 Gym") stays in the text. A sentence that starts with a
-  number and a month word ("2 may be late") is read as a date too; the task can be edited. A task dated away from the
+  creates it. A date and a time at the start or the end of the text become the task's
+  ("Dentista jueves 16:00" → Thursday, `16:00`, text "Dentista"; "31 Dec 5pm Gym"; `lib/planner/smart-input.ts`,
+  rules in [architecture.md](./architecture.md#smart-input)): "DD MMM", today/tomorrow/the day after and weekdays in
+  English or Spanish, `17:30`, `16h` and `4pm`. Both need a word left as the title; an impossible one ("31 Feb Gym",
+  "25:00 Gym") stays in the text, and so does one in the middle. A sentence that starts or ends with a date-like phrase
+  ("2 may be late", "Gym 31 Dec") is read as a date too; the task can be edited. A task dated away from the
   list it was typed in (Someday included) leaves it with an "Added to Thu 31 Dec" toast and focus stays in the row.
 - A `#label` anywhere in the text gives the task that label's color and is taken out of the text ("Gym #pink now" →
   pink, "Gym now"); see [Smart title](#smart-title-in-the-new-task-row).
@@ -432,8 +431,8 @@ Row hints use `ROW_HINT_KEY_CLASS` (20px caps, a little smaller than the dialog'
   `bg-primary/25` over the mirror's text.
 - **Preview chips.** While the row is focused and something is recognized, outline `Badge`s (`h-6`, `bg-background`,
   `shadow-sm`) float just under the row: the date ("Fri 27 Nov", locale-aware), the time and the label (swatch dot and
-  name). Focused and empty, a muted hint takes their place: "Start with a day or a time, add #label anywhere". They are
-  `pointer-events-none`, overlay what is below and are the input's `aria-describedby`.
+  name). Focused and empty, a muted hint takes their place: "Add a day or a time at the start or end, #label
+  anywhere". They are `pointer-events-none`, overlay what is below and are the input's `aria-describedby`.
 - **Suggestions.** A `#word` at the end of the text (no space after it yet) opens a `Popover` anchored to the field
   (`align="start"`, below the chips) holding a `Command` (`shouldFilter={false}`) of the labels whose name, tag or
   color id starts with what was typed: swatch, name, and the color name muted when the label was renamed. With none:

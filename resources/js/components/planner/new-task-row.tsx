@@ -61,9 +61,10 @@ const FIELD_TEXT =
 
 /**
  * An empty ruled row that adds a task: type, then Enter (or leave the row)
- * to create it; Esc cancels. A leading date and time and a `#label` anywhere
- * are read as the task's date, time and colour (`parseNewTaskInput`): marked
- * in place, previewed under the row, and a `#tag` being typed suggests labels.
+ * to create it; Esc cancels. A date and time at the start or end and a
+ * `#label` anywhere are read as the task's date, time and colour
+ * (`parseNewTaskInput`): marked in place, previewed under the row, and a
+ * `#tag` being typed suggests labels.
  */
 export function NewTaskRow({
     ref,
