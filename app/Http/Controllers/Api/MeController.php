@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Actions\Account\DeleteAccount;
+use App\Billing\GooglePlay\GooglePlayUnavailable;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +35,8 @@ class MeController extends Controller
     /**
      * Deletes the account, as Settings › Profile does (App Store guideline 5.1.1(v)). Only with a token a native app
      * got: AI agents (personal access tokens, MCP connectors) may read and write tasks, but can't delete the account.
+     * When a store subscription can't be cancelled the account is kept and the answer is `503` with
+     * `code: store_unavailable` (Google Play could not be reached); any other failure is `503` without a `code`.
      */
     public function destroy(Request $request, DeleteAccount $deleteAccount): JsonResponse|Response
     {
@@ -51,6 +54,15 @@ class MeController extends Controller
 
         try {
             $deleteAccount($user);
+        } catch (GooglePlayUnavailable $e) {
+            report($e);
+
+            return response()->json([
+                'error' => 'temporarily_unavailable',
+                'error_description' => 'Your Google Play subscription could not be cancelled right now, so the account was not deleted. Please try again later, or cancel the subscription in Google Play first.',
+                'code' => 'store_unavailable',
+                'message' => __('Your Google Play subscription could not be cancelled right now, so your account was not deleted. Please try again later, or cancel the subscription in Google Play first.'),
+            ], 503);
         } catch (Throwable $e) {
             report($e);
 

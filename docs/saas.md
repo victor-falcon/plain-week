@@ -87,7 +87,8 @@ instance).
 Settings (profile, security, data) stay reachable without a plan, so an account can always export its tasks or be
 deleted; the paywall links to the export. Deleting the account (Settings › Profile or `DELETE /api/v1/me` from an app)
 cancels a running subscription (weekly or monthly) at once in Stripe first, and stops if Stripe can't be reached; see
-[architecture.md](./architecture.md#account-deletion). A subscription whose payment failed (`past_due`, `incomplete`) gives
+[architecture.md](./architecture.md#account-deletion). A Google Play subscription stops renewing too
+([Deleting the account](#deleting-the-account)). A subscription whose payment failed (`past_due`, `incomplete`) gives
 no access but blocks a second subscription checkout (weekly or monthly): Settings › Billing shows it with the portal to
 fix the card. A subscriber never gets a second subscription either: switching between Weekly and Monthly is done in
 the Stripe customer portal, which must list both prices as products customers can switch to (Dashboard › Settings ›
@@ -381,9 +382,25 @@ renewing until cancelled in Google Play (the server does not cancel it). `users.
 manual grants only.
 
 Settings › Billing on the web shows a Play plan with its renewal or end date and a link to the subscriptions page of
-Google Play, where it is cancelled ([Entitlement](#entitlement)). Not handled yet: deleting the account deletes its
-`store_purchases` rows but does not cancel a Play subscription: the user cancels it in Google Play, and later
-notifications for it are ignored.
+Google Play, where it is cancelled ([Entitlement](#entitlement)).
+
+### Deleting the account
+
+Deleting the account (Settings › Profile or `DELETE /api/v1/me`) first stops every Play subscription of the account
+that still renews (`active`, `grace_period`, `on_hold`, `paused`), as the developer: `purchases.subscriptionsv2.cancel`
+with `DEVELOPER_REQUESTED_STOP_PAYMENTS`, which can't be restored and refunds nothing (the paid period runs out, like
+the Stripe cancellation gives no refund). Google is asked where each one stands first (`subscriptionsv2.get`), so one
+whose stored state lags behind but already stopped renewing is not cancelled again; one Google no longer knows
+(`404`/`410`) counts as cancelled (reported when it should still be paid for, since a wrong package or key looks the
+same). A refused cancel is checked against Google again: it blocks only while the subscription still renews, so a user
+who cancelled in Google Play meanwhile is not stuck. When Google can't be reached, or refuses the cancel of a
+subscription that renews, the account is not deleted (the message suggests trying again or cancelling in Google Play
+first): Settings shows an error toast and the API answers `503` with `code: store_unavailable` (plus
+`error: temporarily_unavailable`, as for any other failure), so the app can say so and let the user retry. An instance
+without a service account can't cancel anything: that is reported and the account deleted. Lifetime purchases need nothing. The `store_purchases` rows go with the user, and later
+notifications for their tokens are ignored. The delete dialog on the web says "Your Google Play subscription will be
+cancelled" when there is one and the instance has a service account; for an App Store subscription see
+[App Store](#app-store).
 
 ### Real-time developer notifications
 
@@ -413,8 +430,8 @@ leak).
 1. **Service account.** In Google Cloud (the project linked to the Play Console), enable the Google Play Android
    Developer API, create a service account and a JSON key for it. In the Play Console, **Users and permissions ›
    Invite new users**, add the service account's email with the app's permissions **View financial data, orders and
-   cancellation survey responses** and **Manage orders and subscriptions**. It can take up to a day before the API
-   accepts it.
+   cancellation survey responses** and **Manage orders and subscriptions** (the latter is needed to cancel a
+   subscription when its account is deleted). It can take up to a day before the API accepts it.
 2. Set `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` to the key's JSON (or `GOOGLE_PLAY_SERVICE_ACCOUNT_PATH` to its file) and
    check `GOOGLE_PLAY_PACKAGE_NAME`. The server signs a JWT with the key (RS256, openssl) and exchanges it for an
    access token (cached until it expires); no Google SDK.
@@ -477,7 +494,9 @@ In a restore, a transaction that does not verify (a Sandbox one while they are o
 restoring on another Plain Week account answers `409` (the app should say the purchase belongs to another account and
 offer to sign in with it). A purchase linked to another account that no longer gives access (expired, revoked) is
 skipped instead, since a restore sends the whole history. Deleting the account deletes its rows, so the next account
-that restores the purchase gets it. The [welcome email](#welcome-email) goes out the first time the account has access.
+that restores the purchase gets it. Apple has no server API to cancel a subscription, so deleting the account leaves
+an App Store subscription renewing: when the account has one that still renews, the delete dialog on the web says so
+and links to <https://apps.apple.com/account/subscriptions>. The [welcome email](#welcome-email) goes out the first time the account has access.
 
 The newest state wins: a later transaction of the same subscription (a renewal, an upgrade or downgrade in the group)
 replaces the stored one (`purchased_at`), and the same transaction replaces it when Apple signed it later

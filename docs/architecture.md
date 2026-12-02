@@ -1702,7 +1702,9 @@ profile` (and `prompt=select_account` for a re-authentication), Apple with `scop
 ### Account deletion
 
 `App\Actions\Account\DeleteAccount` deletes an account for Settings › Profile (after the password or a recent
-confirmation) and for `DELETE /api/v1/me` (App Store guideline 5.1.1(v)). In SaaS mode it first cancels a running
+confirmation) and for `DELETE /api/v1/me` (App Store guideline 5.1.1(v)). It first stops every Google Play
+subscription that still renews; if Google can't be reached nothing is deleted (the API answers `503` with
+`code: store_unavailable`), see [saas.md](./saas.md#deleting-the-account). In SaaS mode it then cancels a running
 Stripe subscription at once (`cancelNow`; a subscription already cancelled is left alone); if Stripe fails nothing is
 deleted (Settings shows an error toast, the API answers `503` `temporarily_unavailable`). Then it removes the Google
 Calendar connection (best effort), deletes the user's tokens and authorization codes, and deletes the user, whose rows

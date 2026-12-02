@@ -31,7 +31,10 @@ template lists (see [Email](#email)). The optional Google Calendar sync and push
 their variables, which the template already lists empty: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (see
 [Google Calendar](#google-calendar)), and `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (see
 [Notifications](#notifications)). Sign in with Apple from the official app is on (`APPLE_CLIENT_IDS`), Google Sign-In
-off until you set `GOOGLE_CLIENT_IDS` (see [Native apps](#native-apps)). Redeploy after changing them.
+off until you set `GOOGLE_CLIENT_IDS` (see [Native apps](#native-apps)). The template also lists the Google Play billing
+variables of the hosted service, `GOOGLE_PLAY_PACKAGE_NAME`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` and
+`GOOGLE_PLAY_RTDN_TOKEN`: they only matter with `SAAS_ENABLED=true` (see [saas.md](./saas.md#google-play)), so leave
+them empty. Redeploy after changing them.
 
 ## Deploy with Docker
 

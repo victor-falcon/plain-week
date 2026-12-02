@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Settings;
 use App\Actions\Account\DeleteAccount;
 use App\Auth\PasswordConfirmation;
 use App\Auth\Social\SocialLogin;
+use App\Billing\GooglePlay\GooglePlayUnavailable;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
@@ -30,6 +31,8 @@ class ProfileController extends Controller
             'passwordConfirmed' => PasswordConfirmation::recent($request),
             // Where a password-less account linked to Google or Apple re-authenticates before deleting itself.
             'socialConfirmProviders' => SocialLogin::confirmProviders($request->user()),
+            // The delete dialog says a Play subscription will be cancelled and an App Store one must be cancelled at Apple.
+            'storeSubscriptions' => DeleteAccount::renewingStoreSubscriptions($request->user()),
         ]);
     }
 
@@ -58,6 +61,12 @@ class ProfileController extends Controller
     {
         try {
             $deleteAccount($request->user());
+        } catch (GooglePlayUnavailable $e) {
+            report($e);
+
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Your Google Play subscription could not be cancelled right now, so your account was not deleted. Please try again later, or cancel the subscription in Google Play first.')]);
+
+            return to_route('profile.edit');
         } catch (Throwable $e) {
             report($e);
 

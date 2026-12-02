@@ -39,4 +39,13 @@ enum StorePurchaseState: string
     {
         return in_array($this, [self::Active, self::Canceled, self::GracePeriod], true);
     }
+
+    /**
+     * Whether a subscription in this state will still charge again unless it is cancelled: running, retrying a failed
+     * payment or paused. Not once auto-renew is off, nor when it ended, was replaced or is not paid yet.
+     */
+    public function renews(): bool
+    {
+        return in_array($this, [self::Active, self::GracePeriod, self::OnHold, self::Paused], true);
+    }
 }

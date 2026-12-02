@@ -20,9 +20,17 @@ class FakeGooglePlay implements GooglePlayApi
     /** @var list<string> "subscription:<productId>/<token>" or "product:<productId>/<token>" */
     public array $acknowledged = [];
 
+    /** @var list<string> purchase tokens */
+    public array $cancelled = [];
+
     public bool $down = false;
 
     public bool $acknowledgeFails = false;
+
+    /** Google refuses the cancel; with a state, the subscription is first moved to it (a change made meanwhile). */
+    public bool $cancelFails = false;
+
+    public ?string $stateWhenCancelFails = null;
 
     /**
      * @param  array<string, mixed>  $overrides
@@ -89,6 +97,30 @@ class FakeGooglePlay implements GooglePlayApi
         $this->ensureAcknowledgeWorks();
         $this->acknowledged[] = "product:{$productId}/{$purchaseToken}";
         $this->products["{$productId}/{$purchaseToken}"]['acknowledgementState'] = 1;
+    }
+
+    /**
+     * Like Google: the subscription stops renewing; an unknown token is ignored.
+     */
+    public function cancelSubscription(string $purchaseToken): void
+    {
+        $this->ensureUp();
+
+        if ($this->cancelFails) {
+            if ($this->stateWhenCancelFails !== null && isset($this->subscriptions[$purchaseToken])) {
+                $this->subscriptions[$purchaseToken]['subscriptionState'] = $this->stateWhenCancelFails;
+            }
+
+            throw new GooglePlayUnavailable('Cancel refused (fake).');
+        }
+
+        if (! isset($this->subscriptions[$purchaseToken])) {
+            return;
+        }
+
+        $this->cancelled[] = $purchaseToken;
+        $this->subscriptions[$purchaseToken]['subscriptionState'] = 'SUBSCRIPTION_STATE_CANCELED';
+        $this->subscriptions[$purchaseToken]['lineItems'][0]['autoRenewingPlan']['autoRenewEnabled'] = false;
     }
 
     private function ensureUp(): void

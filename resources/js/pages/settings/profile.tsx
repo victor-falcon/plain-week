@@ -2,6 +2,7 @@ import { Form, Head, usePage } from '@inertiajs/react';
 import { Link } from '@inertiajs/react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/delete-user';
+import type { StoreSubscriptions } from '@/components/delete-user';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -21,12 +22,15 @@ export default function Profile({
     status,
     passwordConfirmed,
     socialConfirmProviders,
+    storeSubscriptions,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
     passwordConfirmed?: boolean;
     /** The Google or Apple accounts linked to this account, where a password-less account confirms it is them. */
     socialConfirmProviders?: string[];
+    /** Store subscriptions that still renew, for the delete dialog. */
+    storeSubscriptions?: StoreSubscriptions;
 }) {
     const { auth } = usePage<PageProps>().props;
 
@@ -144,6 +148,7 @@ export default function Profile({
             <DeleteUser
                 passwordConfirmed={passwordConfirmed}
                 socialConfirmProviders={socialConfirmProviders}
+                storeSubscriptions={storeSubscriptions}
             />
         </>
     );

@@ -41,6 +41,21 @@ class HttpGooglePlayApi implements GooglePlayApi
         $this->acknowledge('purchases/products/'.rawurlencode($productId).'/tokens/'.rawurlencode($purchaseToken).':acknowledge');
     }
 
+    public function cancelSubscription(string $purchaseToken): void
+    {
+        $response = $this->send(fn (PendingRequest $request) => $request->post(
+            $this->url('purchases/subscriptionsv2/tokens/'.rawurlencode($purchaseToken).':cancel'),
+            ['cancellationContext' => ['cancellationType' => 'DEVELOPER_REQUESTED_STOP_PAYMENTS']],
+        ));
+
+        // Unknown, or expired long ago and no longer kept: nothing renews.
+        if (in_array($response->status(), [404, 410], true)) {
+            return;
+        }
+
+        $this->ensureSuccessful($response);
+    }
+
     /**
      * @return array<string, mixed>|null
      */
