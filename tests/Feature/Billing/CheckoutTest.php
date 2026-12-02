@@ -13,6 +13,10 @@ use Tests\Support\FakeStripe;
 
 uses(RefreshDatabase::class);
 
+const APP_STORE_SUBSCRIPTIONS = 'https://apps.apple.com/account/subscriptions';
+
+const PLAY_MONTHLY_SUBSCRIPTION = 'https://play.google.com/store/account/subscriptions?sku=plainweek_monthly&package=com.example.plainweek';
+
 beforeEach(function () {
     $this->stripe = enableSaas();
 });
@@ -345,7 +349,8 @@ test('Settings › Billing shows a Stripe plan without a store purchase', functi
         ->assertInertia(fn (Assert $page) => $page->where('plan', 'lifetime')->where('storePurchase', null));
 });
 
-test('Settings › Billing shows a store subscription with its date and no lifetime upgrade', function (Store $store, StorePurchaseState $state) {
+test('Settings › Billing shows a store subscription with its date and no lifetime upgrade', function (Store $store, StorePurchaseState $state, string $manageUrl) {
+    config(['services.google_play.package_name' => 'com.example.plainweek']);
     $expiresAt = now()->addWeek()->startOfSecond();
     $user = User::factory()->create();
     giveStorePurchase($user, $store, Plan::Monthly, $state, $expiresAt);
@@ -362,14 +367,96 @@ test('Settings › Billing shows a store subscription with its date and no lifet
                 'plan' => 'monthly',
                 'state' => $state->value,
                 'expiresAt' => $expiresAt->toIso8601String(),
+                'purchasedAt' => null,
+                'manageUrl' => $manageUrl,
             ])
+            ->where('renewingStoreSubscriptions', [])
             ->where('hasStripeCustomer', false)
             ->where('lifetimeOffer', null));
 })->with([
-    'App Store, renewing' => [Store::AppStore, StorePurchaseState::Active],
-    'Google Play, renewing' => [Store::GooglePlay, StorePurchaseState::Active],
-    'App Store, cancelled' => [Store::AppStore, StorePurchaseState::Canceled],
-    'Google Play, in its grace period' => [Store::GooglePlay, StorePurchaseState::GracePeriod],
+    'App Store, renewing' => [Store::AppStore, StorePurchaseState::Active, APP_STORE_SUBSCRIPTIONS],
+    'Google Play, renewing' => [Store::GooglePlay, StorePurchaseState::Active, PLAY_MONTHLY_SUBSCRIPTION],
+    'App Store, cancelled' => [Store::AppStore, StorePurchaseState::Canceled, APP_STORE_SUBSCRIPTIONS],
+    'Google Play, in its grace period' => [Store::GooglePlay, StorePurchaseState::GracePeriod, PLAY_MONTHLY_SUBSCRIPTION],
+]);
+
+test('the Google Play link lists every subscription without a package name', function () {
+    config(['services.google_play.package_name' => '']);
+    $user = User::factory()->create();
+    giveStorePurchase($user, Store::GooglePlay, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('storePurchase.manageUrl', 'https://play.google.com/store/account/subscriptions'));
+});
+
+test('Settings › Billing shows when a store lifetime was bought, when the store says', function () {
+    $purchasedAt = now()->subDays(3)->startOfSecond();
+    $user = User::factory()->create();
+    giveStorePurchase($user, Store::AppStore, Plan::Lifetime, StorePurchaseState::Active, null, ['purchased_at' => $purchasedAt]);
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('storePurchase.purchasedAt', $purchasedAt->toIso8601String())
+        ->where('storePurchase.manageUrl', null));
+});
+
+test('a store subscription that keeps renewing next to the plan is pointed out', function (Closure $makeUser, string $plan) {
+    config(['services.google_play.package_name' => 'com.example.plainweek']);
+    $user = $makeUser();
+    giveStorePurchase($user, Store::GooglePlay, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
+    $this->actingAs($user);
+    $this->stripe->on('get', '/v1/subscription_items/si_test', [
+        'id' => 'si_test', 'object' => 'subscription_item', 'current_period_end' => now()->addWeek()->timestamp,
+    ]);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('plan', $plan)
+        ->has('renewingStoreSubscriptions', 1)
+        ->where('renewingStoreSubscriptions.0.store', 'google_play')
+        ->where('renewingStoreSubscriptions.0.plan', 'monthly')
+        ->where('renewingStoreSubscriptions.0.manageUrl', PLAY_MONTHLY_SUBSCRIPTION));
+})->with([
+    'a web lifetime' => [fn () => User::factory()->create(['lifetime_purchased_at' => now()]), 'lifetime'],
+    'a Stripe subscription' => [fn () => weeklySubscriber(), 'weekly'],
+    'a store lifetime' => [function () {
+        $user = User::factory()->create();
+        giveStorePurchase($user, Store::AppStore, Plan::Lifetime, StorePurchaseState::Active, null);
+
+        return $user;
+    }, 'lifetime'],
+    'a longer store subscription' => [function () {
+        $user = User::factory()->create();
+        giveStorePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Active, now()->addMonths(2));
+
+        return $user;
+    }, 'monthly'],
+]);
+
+test('every store subscription that keeps renewing is pointed out, the longest first', function () {
+    $user = User::factory()->create(['lifetime_purchased_at' => now()]);
+    giveStorePurchase($user, Store::GooglePlay, Plan::Weekly, StorePurchaseState::GracePeriod, now()->subDay());
+    giveStorePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->has('renewingStoreSubscriptions', 2)
+        ->where('renewingStoreSubscriptions.0.store', 'app_store')
+        ->where('renewingStoreSubscriptions.1.store', 'google_play')
+        ->where('renewingStoreSubscriptions.1.state', 'grace_period'));
+});
+
+test('a store subscription that no longer renews is not pointed out', function (StorePurchaseState $state, ?Closure $expiresAt) {
+    $user = User::factory()->create(['lifetime_purchased_at' => now()]);
+    giveStorePurchase($user, Store::GooglePlay, Plan::Monthly, $state, $expiresAt === null ? now()->addMonth() : $expiresAt());
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('plan', 'lifetime')
+        ->where('renewingStoreSubscriptions', []));
+})->with([
+    'cancelled' => [StorePurchaseState::Canceled, null],
+    'expired' => [StorePurchaseState::Expired, fn () => now()->subDay()],
 ]);
 
 test('Settings › Billing shows a store lifetime without a date', function () {
@@ -380,7 +467,9 @@ test('Settings › Billing shows a store lifetime without a date', function () {
     $this->get(route('billing.edit'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('plan', 'lifetime')
-            ->where('storePurchase', ['store' => 'google_play', 'plan' => 'lifetime', 'state' => 'active', 'expiresAt' => null])
+            ->where('storePurchase', [
+                'store' => 'google_play', 'plan' => 'lifetime', 'state' => 'active', 'expiresAt' => null, 'purchasedAt' => null, 'manageUrl' => null,
+            ])
             ->where('lifetimeOffer', null));
 });
 
@@ -450,14 +539,18 @@ test('the portal opens for Stripe customers only', function () {
         ->toMatchArray(['customer' => 'cus_test', 'return_url' => route('billing.edit')]);
 });
 
-function giveStorePurchase(User $user, Store $store, Plan $plan, StorePurchaseState $state, ?DateTimeInterface $expiresAt): void
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function giveStorePurchase(User $user, Store $store, Plan $plan, StorePurchaseState $state, ?DateTimeInterface $expiresAt, array $attributes = []): void
 {
     (new StorePurchase)->forceFill([
         'user_id' => $user->id,
         'store' => $store,
-        'purchase_token' => 'token-'.$store->value,
+        'purchase_token' => "token-{$store->value}-{$plan->value}",
         'product_id' => $plan->storeProductId(),
         'state' => $state,
         'expires_at' => $expiresAt,
+        ...$attributes,
     ])->save();
 }

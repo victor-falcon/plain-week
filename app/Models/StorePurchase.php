@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Billing\GooglePlay\GooglePlayConfig;
 use App\Billing\Plan;
 use App\Billing\Store;
 use App\Billing\StorePurchaseState;
@@ -90,6 +91,26 @@ class StorePurchase extends Model
     public function renews(): bool
     {
         return $this->plan()?->isSubscription() === true && $this->state->renews();
+    }
+
+    /**
+     * The store's page where the user changes or cancels this subscription (Google Play opens this one), or null
+     * for lifetime, which has nothing to manage.
+     */
+    public function manageUrl(): ?string
+    {
+        if ($this->plan() === Plan::Lifetime) {
+            return null;
+        }
+
+        $package = GooglePlayConfig::packageName();
+
+        return match ($this->store) {
+            // Without a package name the page lists every Play subscription instead of opening this one.
+            Store::GooglePlay => 'https://play.google.com/store/account/subscriptions'
+                .($package === '' ? '' : '?'.http_build_query(['sku' => $this->product_id, 'package' => $package])),
+            Store::AppStore => 'https://apps.apple.com/account/subscriptions',
+        };
     }
 
     /**

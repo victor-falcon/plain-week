@@ -1,5 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ExternalLink } from 'lucide-react';
 import { LegalLinks } from '@/components/billing/legal-links';
 import { LifetimePrice } from '@/components/billing/lifetime-price';
 import type { LifetimeOffer } from '@/components/billing/offers';
@@ -29,21 +30,17 @@ type StorePurchase = {
     state: 'active' | 'canceled' | 'grace_period';
     /** Null for lifetime. */
     expiresAt: string | null;
+    /** Null when the store does not say (Google Play). */
+    purchasedAt: string | null;
+    /** The store's page to change or cancel it; null for lifetime. */
+    manageUrl: string | null;
 };
 
-/** Each store's name and the page where its users change or cancel a subscription. */
-const STORES: Record<Store, { name: () => string; subscriptionsUrl: string }> =
-    {
-        app_store: {
-            name: () => t('settings.billing.storeAppStore'),
-            subscriptionsUrl: 'https://apps.apple.com/account/subscriptions',
-        },
-        google_play: {
-            name: () => t('settings.billing.storeGooglePlay'),
-            subscriptionsUrl:
-                'https://play.google.com/store/account/subscriptions',
-        },
-    };
+/** Each store's name. */
+const STORES: Record<Store, { name: () => string }> = {
+    app_store: { name: () => t('settings.billing.storeAppStore') },
+    google_play: { name: () => t('settings.billing.storeGooglePlay') },
+};
 
 type Props = {
     plan: Plan | null;
@@ -55,6 +52,8 @@ type Props = {
         renewsAt: string | null;
     } | null;
     storePurchase: StorePurchase | null;
+    /** Store subscriptions that keep renewing next to the plan, longest first. */
+    renewingStoreSubscriptions: StorePurchase[];
     hasStripeCustomer: boolean;
     lifetimeOffer: LifetimeOffer | null;
 };
@@ -119,9 +118,14 @@ function StorePlan({ storePurchase }: { storePurchase: StorePurchase }) {
             <>
                 <CardTitle>{t('settings.billing.lifetime')}</CardTitle>
                 <CardDescription>
-                    {t('settings.billing.storeLifetime', {
-                        store: STORES[storePurchase.store].name(),
-                    })}
+                    {storePurchase.purchasedAt
+                        ? t('settings.billing.storeLifetimeOn', {
+                              store: STORES[storePurchase.store].name(),
+                              date: formatDate(storePurchase.purchasedAt),
+                          })
+                        : t('settings.billing.storeLifetime', {
+                              store: STORES[storePurchase.store].name(),
+                          })}
                 </CardDescription>
             </>
         );
@@ -138,6 +142,81 @@ function StorePlan({ storePurchase }: { storePurchase: StorePurchase }) {
                 {storeStatus(storePurchase)}
             </CardDescription>
         </>
+    );
+}
+
+/**
+ * Opens the store's page for a subscription in a new tab; the main action
+ * while the store retries a failed payment of the plan.
+ */
+function ManageInStore({
+    storePurchase,
+    primary = false,
+}: {
+    storePurchase: StorePurchase;
+    primary?: boolean;
+}) {
+    if (storePurchase.manageUrl === null) {
+        return null;
+    }
+
+    return (
+        <Button
+            variant={
+                primary && storePurchase.state === 'grace_period'
+                    ? 'default'
+                    : 'outline'
+            }
+            asChild
+        >
+            <a
+                href={storePurchase.manageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-test="manage-in-store"
+            >
+                {t('settings.billing.storeManage', {
+                    store: STORES[storePurchase.store].name(),
+                })}{' '}
+                <span className="sr-only">
+                    {t('settings.billing.opensInNewTab')}
+                </span>
+                <ExternalLink aria-hidden="true" />
+            </a>
+        </Button>
+    );
+}
+
+/**
+ * A store subscription that still charges next to the plan: what it is,
+ * when it renews and where to cancel it.
+ */
+function RenewingStoreSubscription({
+    storePurchase,
+}: {
+    storePurchase: StorePurchase;
+}) {
+    const params = {
+        plan:
+            storePurchase.plan === 'monthly'
+                ? t('settings.billing.monthly')
+                : t('settings.billing.weekly'),
+        store: STORES[storePurchase.store].name(),
+        date: formatDate(storePurchase.expiresAt),
+    };
+
+    return (
+        <div
+            className="flex flex-col items-start gap-2"
+            data-test="store-also-renewing"
+        >
+            <p className="text-sm text-muted-foreground">
+                {storePurchase.state === 'grace_period'
+                    ? t('settings.billing.storeAlsoRetrying', params)
+                    : t('settings.billing.storeAlsoRenewing', params)}
+            </p>
+            <ManageInStore storePurchase={storePurchase} />
+        </div>
     );
 }
 
@@ -213,6 +292,7 @@ export default function Billing({
     lifetimeSince,
     subscription,
     storePurchase,
+    renewingStoreSubscriptions,
     hasStripeCustomer,
     lifetimeOffer,
 }: Props) {
@@ -248,7 +328,17 @@ export default function Billing({
                             />
                         )}
                     </CardHeader>
-                    <CardFooter className="gap-2">
+                    {renewingStoreSubscriptions.length > 0 && (
+                        <CardContent className="space-y-4">
+                            {renewingStoreSubscriptions.map((purchase) => (
+                                <RenewingStoreSubscription
+                                    key={`${purchase.store}-${purchase.plan}-${purchase.expiresAt}`}
+                                    storePurchase={purchase}
+                                />
+                            ))}
+                        </CardContent>
+                    )}
+                    <CardFooter className="flex-wrap gap-2">
                         {plan === null && subscription === null && (
                             <Button asChild>
                                 <Link href={plans()}>
@@ -256,30 +346,12 @@ export default function Billing({
                                 </Link>
                             </Button>
                         )}
-                        {storePurchase !== null &&
-                            storePurchase.expiresAt !== null && (
-                                <Button
-                                    variant={
-                                        storePurchase.state === 'grace_period'
-                                            ? 'default'
-                                            : 'outline'
-                                    }
-                                    asChild
-                                >
-                                    <a
-                                        href={
-                                            STORES[storePurchase.store]
-                                                .subscriptionsUrl
-                                        }
-                                    >
-                                        {t('settings.billing.storeManage', {
-                                            store: STORES[
-                                                storePurchase.store
-                                            ].name(),
-                                        })}
-                                    </a>
-                                </Button>
-                            )}
+                        {storePurchase !== null && (
+                            <ManageInStore
+                                storePurchase={storePurchase}
+                                primary
+                            />
+                        )}
                         {hasStripeCustomer && (
                             <Button
                                 variant={
