@@ -248,6 +248,21 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * A store subscription the store keeps charging (see `StorePurchase::renews()`) next to the purchase the plan
+     * comes from (a web lifetime, a Stripe subscription, a store lifetime or another store subscription), so the user
+     * can be told to cancel it there: the one that runs longest, or null.
+     */
+    public function renewingStoreSubscription(): ?StorePurchase
+    {
+        $planPurchase = $this->planStorePurchase();
+
+        return $this->storePurchases
+            ->filter(fn (StorePurchase $purchase) => $purchase->renews() && $purchase->grantsAccess() && ! $purchase->is($planPurchase))
+            ->sortByDesc(fn (StorePurchase $purchase) => $purchase->expires_at?->getTimestamp())
+            ->first();
+    }
+
+    /**
      * The store purchase that gives access now (lifetime first, then the subscription that runs longest), or null.
      * Reads the loaded `storePurchases` relation: unset it after writing one.
      */

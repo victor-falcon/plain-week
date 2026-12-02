@@ -97,11 +97,17 @@ Billing › Customer portal › Subscriptions).
 When the plan comes from a store purchase ([Google Play](#google-play), [App Store](#app-store)), with the precedence of
 `User::plan()` (a web lifetime, then a Stripe subscription that gives access, win over a store subscription; a store
 lifetime wins over a Stripe subscription), Settings › Billing gets a `storePurchase` prop: the store (`app_store` or
-`google_play`), its plan, its state (`active`, `canceled`, `grace_period`) and `expiresAt` (null for lifetime), from
-`User::planStorePurchase()` (built on `storePurchase()`, the purchase `storePlan()` reads). The page shows "Renews on
-…", "Ends on …" or the failed renewal, says the plan is managed in that store and links to the store's subscriptions
-page (`https://apps.apple.com/account/subscriptions`, `https://play.google.com/store/account/subscriptions`). The Stripe
-portal button shows only for a Stripe customer, as before, and "Upgrade to lifetime" is not offered over a store plan.
+`google_play`), its plan, its state (`active`, `canceled`, `grace_period`), `expiresAt` (null for lifetime),
+`purchasedAt` (null when the store does not say: Google Play) and `manageUrl` (`StorePurchase::manageUrl()`, null for
+lifetime), from `User::planStorePurchase()` (built on `storePurchase()`, the purchase `storePlan()` reads). The page
+shows "Renews on …", "Ends on …" or the failed renewal (a store lifetime: where and, when known, when it was bought),
+says the plan is managed in that store and links, in a new tab, to its page: Google Play's subscription itself
+(`https://play.google.com/store/account/subscriptions?sku=<product>&package=<GOOGLE_PLAY_PACKAGE_NAME>`, the plain list
+without a package name) or `https://apps.apple.com/account/subscriptions`. A store subscription that keeps renewing next
+to the plan (a web or store lifetime, a Stripe subscription, a longer store subscription) comes as
+`renewingStoreSubscription` (`User::renewingStoreSubscription()`, same shape): the page notes it still charges and links
+to cancel it. The Stripe portal button shows only for a Stripe customer, as before, and "Upgrade to lifetime" is not
+offered over a store plan.
 
 `users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
 offer is shown once; it has no effect on access.
@@ -381,8 +387,9 @@ buy lifetime on the web (from the plan choice: Settings › Billing does not off
 renewing until cancelled in Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and
 manual grants only.
 
-Settings › Billing on the web shows a Play plan with its renewal or end date and a link to the subscriptions page of
-Google Play, where it is cancelled ([Entitlement](#entitlement)).
+Settings › Billing on the web shows a Play plan with its renewal or end date and a link to the subscription in Google
+Play, where it is cancelled, and points out a Play subscription that keeps renewing next to a web lifetime
+([Entitlement](#entitlement)).
 
 ### Deleting the account
 

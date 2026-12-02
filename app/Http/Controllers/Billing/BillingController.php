@@ -8,6 +8,7 @@ use App\Billing\PromotionCodes;
 use App\Billing\StartCheckout;
 use App\Billing\StripeCatalog;
 use App\Http\Controllers\Controller;
+use App\Models\StorePurchase;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -191,16 +192,31 @@ class BillingController extends Controller
                 'renewsAt' => $subscription->onGracePeriod() ? null : $subscription->currentPeriodEnd()?->toIso8601String(),
             ] : null,
             // The plan bought in a native app's store: it is managed there, not in the Stripe portal.
-            'storePurchase' => $storePurchase === null ? null : [
-                'store' => $storePurchase->store->value,
-                'plan' => $storePurchase->plan()?->value,
-                'state' => $storePurchase->state->value,
-                'expiresAt' => $storePurchase->plan() === Plan::Lifetime ? null : $storePurchase->expires_at?->toIso8601String(),
-            ],
+            'storePurchase' => $this->storePurchase($storePurchase),
+            // A store subscription that keeps renewing next to the plan: the page says to cancel it in the store.
+            'renewingStoreSubscription' => $this->storePurchase($user->renewingStoreSubscription()),
             'hasStripeCustomer' => $user->hasStripeId(),
             // Not offered over a store plan: a store subscription would keep renewing after it, managed apart.
             'lifetimeOffer' => $plan === Plan::Lifetime || $storePurchase !== null ? null : $this->lifetimeOffer($catalog),
         ]);
+    }
+
+    /**
+     * A store purchase for Settings › Billing. `expiresAt` is null for lifetime, `purchasedAt` when the store does
+     * not say (Google Play), `manageUrl` where it is changed or cancelled (null for lifetime).
+     *
+     * @return array{store: string, plan: string|null, state: string, expiresAt: string|null, purchasedAt: string|null, manageUrl: string|null}|null
+     */
+    private function storePurchase(?StorePurchase $purchase): ?array
+    {
+        return $purchase === null ? null : [
+            'store' => $purchase->store->value,
+            'plan' => $purchase->plan()?->value,
+            'state' => $purchase->state->value,
+            'expiresAt' => $purchase->plan() === Plan::Lifetime ? null : $purchase->expires_at?->toIso8601String(),
+            'purchasedAt' => $purchase->purchased_at?->toIso8601String(),
+            'manageUrl' => $purchase->manageUrl(),
+        ];
     }
 
     /**

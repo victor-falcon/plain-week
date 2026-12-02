@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Settings › Billing on the web shows plans bought in the App Store or Google Play.** It shows the store, the
   renewal or end date (or a failed renewal) and links to the store's subscriptions page, where the plan is managed.
   "Upgrade to lifetime" is no longer offered over a store plan.
+- **Settings › Billing points out a store subscription that keeps renewing.** Next to a lifetime (web or store), a
+  Stripe subscription or a longer store subscription, it says the Google Play or App Store subscription still charges,
+  with a link to cancel it there. "Manage in Google Play" now opens that subscription's own page, the store links open
+  in a new tab, and a store lifetime shows when it was bought when the store says (App Store).
 - **Deleting the account cancels its Google Play subscription.** A Play subscription that still renews stops renewing
   (no refund, the paid period runs out) before the account is deleted, from Settings › Profile and `DELETE /api/v1/me`.
   When Google can't be reached the account is kept so the user can retry; the API then answers `503` with
