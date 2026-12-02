@@ -20,6 +20,31 @@ import { intlLocale, t } from '@/lib/i18n';
 import { plans, portal } from '@/routes/billing';
 import type { FreeTier, Plan } from '@/types';
 
+type Store = 'app_store' | 'google_play';
+
+/** The plan bought in a native app's store, managed there. */
+type StorePurchase = {
+    store: Store;
+    plan: Plan | null;
+    state: 'active' | 'canceled' | 'grace_period';
+    /** Null for lifetime. */
+    expiresAt: string | null;
+};
+
+/** Each store's name and the page where its users change or cancel a subscription. */
+const STORES: Record<Store, { name: () => string; subscriptionsUrl: string }> =
+    {
+        app_store: {
+            name: () => t('settings.billing.storeAppStore'),
+            subscriptionsUrl: 'https://apps.apple.com/account/subscriptions',
+        },
+        google_play: {
+            name: () => t('settings.billing.storeGooglePlay'),
+            subscriptionsUrl:
+                'https://play.google.com/store/account/subscriptions',
+        },
+    };
+
 type Props = {
     plan: Plan | null;
     lifetimeSince: string | null;
@@ -29,6 +54,7 @@ type Props = {
         endsAt: string | null;
         renewsAt: string | null;
     } | null;
+    storePurchase: StorePurchase | null;
     hasStripeCustomer: boolean;
     lifetimeOffer: LifetimeOffer | null;
 };
@@ -67,6 +93,49 @@ function FreePlan({ free }: { free: FreeTier }) {
                         weekday: 'long',
                     }).format(new Date(summary.resetsAt)),
                 })}
+            </CardDescription>
+        </>
+    );
+}
+
+/** Where a store subscription stands and where it is managed. */
+function storeStatus({ store, state, expiresAt }: StorePurchase): string {
+    const params = { store: STORES[store].name(), date: formatDate(expiresAt) };
+
+    switch (state) {
+        case 'grace_period':
+            return t('settings.billing.storePaymentFailed', params);
+        case 'canceled':
+            return t('settings.billing.storeEndsOn', params);
+        default:
+            return t('settings.billing.storeRenewsOn', params);
+    }
+}
+
+/** A plan bought in the App Store or Google Play: its date and where it is managed. */
+function StorePlan({ storePurchase }: { storePurchase: StorePurchase }) {
+    if (storePurchase.expiresAt === null) {
+        return (
+            <>
+                <CardTitle>{t('settings.billing.lifetime')}</CardTitle>
+                <CardDescription>
+                    {t('settings.billing.storeLifetime', {
+                        store: STORES[storePurchase.store].name(),
+                    })}
+                </CardDescription>
+            </>
+        );
+    }
+
+    return (
+        <>
+            <CardTitle>
+                {storePurchase.plan === 'monthly'
+                    ? t('settings.billing.monthly')
+                    : t('settings.billing.weekly')}
+            </CardTitle>
+            <CardDescription data-test="store-plan">
+                {storeStatus(storePurchase)}
             </CardDescription>
         </>
     );
@@ -143,6 +212,7 @@ export default function Billing({
     plan,
     lifetimeSince,
     subscription,
+    storePurchase,
     hasStripeCustomer,
     lifetimeOffer,
 }: Props) {
@@ -168,6 +238,8 @@ export default function Billing({
                         plan === null &&
                         subscription === null ? (
                             <FreePlan free={free} />
+                        ) : storePurchase !== null ? (
+                            <StorePlan storePurchase={storePurchase} />
                         ) : (
                             <CurrentPlan
                                 plan={plan}
@@ -184,6 +256,30 @@ export default function Billing({
                                 </Link>
                             </Button>
                         )}
+                        {storePurchase !== null &&
+                            storePurchase.expiresAt !== null && (
+                                <Button
+                                    variant={
+                                        storePurchase.state === 'grace_period'
+                                            ? 'default'
+                                            : 'outline'
+                                    }
+                                    asChild
+                                >
+                                    <a
+                                        href={
+                                            STORES[storePurchase.store]
+                                                .subscriptionsUrl
+                                        }
+                                    >
+                                        {t('settings.billing.storeManage', {
+                                            store: STORES[
+                                                storePurchase.store
+                                            ].name(),
+                                        })}
+                                    </a>
+                                </Button>
+                            )}
                         {hasStripeCustomer && (
                             <Button
                                 variant={

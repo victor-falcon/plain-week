@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Settings › Billing on the web shows plans bought in the App Store or Google Play.** It shows the store, the
+  renewal or end date (or a failed renewal) and links to the store's subscriptions page, where the plan is managed.
+  "Upgrade to lifetime" is no longer offered over a store plan.
+
 ## [0.4.7] - 2026-12-02
 
 ### Added

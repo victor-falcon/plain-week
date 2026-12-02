@@ -178,6 +178,7 @@ class BillingController extends Controller
         $user = $this->user($request);
         $subscription = $user->subscription('default');
         $plan = $user->plan();
+        $storePurchase = $user->planStorePurchase();
 
         return Inertia::render('settings/billing', [
             'plan' => $plan?->value,
@@ -189,8 +190,16 @@ class BillingController extends Controller
                 'endsAt' => $subscription->ends_at?->toIso8601String(),
                 'renewsAt' => $subscription->onGracePeriod() ? null : $subscription->currentPeriodEnd()?->toIso8601String(),
             ] : null,
+            // The plan bought in a native app's store: it is managed there, not in the Stripe portal.
+            'storePurchase' => $storePurchase === null ? null : [
+                'store' => $storePurchase->store->value,
+                'plan' => $storePurchase->plan()?->value,
+                'state' => $storePurchase->state->value,
+                'expiresAt' => $storePurchase->plan() === Plan::Lifetime ? null : $storePurchase->expires_at?->toIso8601String(),
+            ],
             'hasStripeCustomer' => $user->hasStripeId(),
-            'lifetimeOffer' => $plan === Plan::Lifetime ? null : $this->lifetimeOffer($catalog),
+            // Not offered over a store plan: a store subscription would keep renewing after it, managed apart.
+            'lifetimeOffer' => $plan === Plan::Lifetime || $storePurchase !== null ? null : $this->lifetimeOffer($catalog),
         ]);
     }
 
