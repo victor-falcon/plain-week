@@ -11,15 +11,18 @@ use Illuminate\Support\Facades\Date;
 /**
  * Verifies an ID token the app got from Sign in with Apple or Google Sign-In: the signature against the provider's
  * JWKS, `exp`/`iat`, `iss`, `aud` (and `azp` when there are several audiences) in the configured client ids, a
- * subject, and the nonce when the app sent one. A token is accepted once: a copy sent again (intercepted, leaked
+ * subject, and the nonce when the app sent one. The web sign-in (`App\Http\Controllers\Auth\SocialLoginController`)
+ * passes its own client id as the only audience. A token is accepted once: a copy sent again (intercepted, leaked
  * from a log) is refused until it expires.
  */
 final class VerifyIdToken
 {
     /**
+     * @param  list<string>|null  $audiences  The client ids the token may be issued to; the apps' (config/native_sign_in.php) by default.
+     *
      * @throws NativeSignInRefused
      */
-    public function __invoke(NativeProvider $provider, string $idToken, ?string $nonce = null): NativeIdentity
+    public function __invoke(NativeProvider $provider, string $idToken, ?string $nonce = null, ?array $audiences = null): NativeIdentity
     {
         try {
             $claims = IdTokenDecoder::decode($idToken, $provider->discovery());
@@ -35,7 +38,7 @@ final class VerifyIdToken
             throw new NativeSignInRefused(NativeSignInRefused::INVALID_TOKEN, 'The ID token was issued by another issuer.');
         }
 
-        $allowed = $provider->clientIds();
+        $allowed = $audiences ?? $provider->clientIds();
         $audience = array_values(array_filter((array) ($claims['aud'] ?? []), 'is_string'));
 
         if (array_intersect($audience, $allowed) === []) {

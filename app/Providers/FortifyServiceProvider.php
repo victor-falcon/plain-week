@@ -6,6 +6,7 @@ use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Auth\LoginHint;
 use App\Auth\Oidc\Oidc;
+use App\Auth\Social\SocialLogin;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -55,6 +56,8 @@ class FortifyServiceProvider extends ServiceProvider
             'status' => $request->session()->get('status'),
             // Why a login through the IdP was turned down (OidcLoginRefused::*).
             'oidcError' => $request->session()->get('oidcError'),
+            // Why a login with Google or Apple was turned down: `{provider, reason}` (SocialLoginController).
+            'socialError' => $request->session()->get('socialError'),
             // Prefilled from the OAuth client's `login_hint` (the native apps' "or with your email").
             'email' => LoginHint::email($request),
         ]));
@@ -80,11 +83,13 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/two-factor-challenge'));
 
-        // A password-less account (created through the IdP) confirms by logging in at the IdP again instead.
+        // A password-less account (created through the IdP, Google or Apple) confirms by logging in there again instead.
         Fortify::confirmPasswordView(fn (Request $request) => Inertia::render('auth/confirm-password', [
             'hasPassword' => $request->user()->hasPassword(),
             'canConfirmWithOidc' => Oidc::linked($request->user()),
             'oidcError' => $request->session()->get('oidcError'),
+            'socialConfirmProviders' => SocialLogin::confirmProviders($request->user()),
+            'socialError' => $request->session()->get('socialError'),
         ]));
     }
 

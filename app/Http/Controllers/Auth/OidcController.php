@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Auth\IdentityProviderLogin;
 use App\Auth\Oidc\Oidc;
 use App\Auth\Oidc\OidcLoginRefused;
 use App\Auth\Oidc\OidcProvider;
@@ -10,8 +11,6 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Laravel\Fortify\Events\TwoFactorAuthenticationChallenged;
 use Laravel\Fortify\Fortify;
 use Laravel\Socialite\Contracts\Provider;
 use Laravel\Socialite\Contracts\User as IdentityUser;
@@ -42,7 +41,7 @@ class OidcController extends Controller
         $request->session()->put('oidc.intent', $confirm ? 'confirm' : 'login');
 
         if ($confirm) {
-            $request->session()->put('url.intended', $this->confirmTarget($request));
+            $request->session()->put('url.intended', IdentityProviderLogin::confirmTarget($request));
         }
 
         try {
@@ -97,30 +96,7 @@ class OidcController extends Controller
             return $this->refused(false, $e->reason);
         }
 
-        return $this->login($request, $user);
-    }
-
-    /**
-     * Signs the user in, through Fortify's two-factor challenge when the account has two-factor on: the IdP proves
-     * who the user is there, the account's own second factor still applies here.
-     */
-    private function login(Request $request, User $user): RedirectResponse
-    {
-        if ($user->two_factor_secret !== null && $user->two_factor_confirmed_at !== null) {
-            $request->session()->put([
-                'login.id' => $user->getKey(),
-                'login.remember' => true,
-            ]);
-
-            TwoFactorAuthenticationChallenged::dispatch($user);
-
-            return redirect()->route('two-factor.login');
-        }
-
-        Auth::login($user, remember: true);
-        $request->session()->regenerate();
-
-        return redirect()->intended(Fortify::redirects('login'));
+        return IdentityProviderLogin::complete($request, $user);
     }
 
     /**
@@ -146,34 +122,6 @@ class OidcController extends Controller
         $request->session()->passwordConfirmed();
 
         return redirect()->intended(route('profile.edit'));
-    }
-
-    /**
-     * Where a re-authentication returns: the page RequirePassword sent to the confirm page, or else the page with the
-     * button (e.g. "Delete account"). Only a URL of this app, never another site the Referer may name.
-     */
-    private function confirmTarget(Request $request): string
-    {
-        $previous = $request->headers->get('referer') ?? $request->session()->previousUrl();
-        $target = $previous !== null && $this->isConfirmPage($previous)
-            ? $request->session()->get('url.intended')
-            : $previous;
-
-        return is_string($target) && $this->isOwnUrl($target) && ! $this->isConfirmPage($target)
-            ? $target
-            : route('profile.edit');
-    }
-
-    private function isOwnUrl(string $url): bool
-    {
-        $root = rtrim(url('/'), '/');
-
-        return $url === $root || str_starts_with($url, $root.'/');
-    }
-
-    private function isConfirmPage(string $url): bool
-    {
-        return strtok($url, '?#') === route('password.confirm');
     }
 
     /**

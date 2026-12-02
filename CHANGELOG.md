@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Sign in with Google and Sign in with Apple on the web.** The login and sign-up pages (and so the page the apps'
+  browser sign-in opens) offer "Continue with Google" and "Continue with Apple", signing into the same account as the
+  apps' native sign-in, so accounts created in the app with Apple or Google can now use the web. Accounts are matched
+  like in the apps (linked account, then verified email, else a new account while sign-up is open); two-factor goes
+  through the usual challenge, and a password-less account confirms with the same button before sensitive settings or
+  deleting itself. Configure Google with `GOOGLE_LOGIN_CLIENT_ID` and `GOOGLE_LOGIN_CLIENT_SECRET` (its own web OAuth
+  client, redirect URI `APP_URL/auth/google/callback`), and Apple with `APPLE_WEB_CLIENT_ID`, `APPLE_TEAM_ID`,
+  `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (return URL `APP_URL/auth/apple/callback`); each is off until all of its values
+  are set. Both work in SaaS mode. See docs/self-hosting.md#sign-in-with-google-and-apple.
+
 ## [0.4.6] - 2026-12-01
 
 ### Added

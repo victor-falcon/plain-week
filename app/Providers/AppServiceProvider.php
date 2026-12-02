@@ -40,6 +40,8 @@ class AppServiceProvider extends ServiceProvider
     /** Native sign-in attempts a minute per IP (`/api/v1/auth/*`). */
     public const int NATIVE_SIGN_IN_RATE_LIMIT = 20;
 
+    public const int SOCIAL_LOGIN_RATE_LIMIT = 20;
+
     /**
      * Register any application services.
      */
@@ -112,6 +114,9 @@ class AppServiceProvider extends ServiceProvider
 
         // `/api/v1/auth/*`: native sign-in, before there is a user. Per IP, since each attempt may create an account.
         RateLimiter::for('native-sign-in', fn (Request $request) => Limit::perMinute(self::NATIVE_SIGN_IN_RATE_LIMIT)->by((string) $request->ip()));
+
+        // `/auth/google/*` and `/auth/apple/*`: the web sign-in, before there is a user. Per IP, like single sign-on.
+        RateLimiter::for('social-login', fn (Request $request) => Limit::perMinute(self::SOCIAL_LOGIN_RATE_LIMIT)->by((string) $request->ip()));
 
         // `/calendar/{token}.ics`: apps fetch it every 15 minutes or so. Per feed, and per IP against guessing tokens,
         // generous since a calendar service (iCloud, Outlook.com) fetches many users' feeds from the same addresses.

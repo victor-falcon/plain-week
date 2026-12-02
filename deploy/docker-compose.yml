@@ -28,6 +28,13 @@ services:
             OIDC_LABEL: ${OIDC_LABEL:-}
             OIDC_ENABLED: ${OIDC_ENABLED:-}
             OIDC_ONLY: ${OIDC_ONLY:-false}
+            # Sign in with Google and Apple on the web; see docs/self-hosting.md#sign-in-with-google-and-apple.
+            GOOGLE_LOGIN_CLIENT_ID: ${GOOGLE_LOGIN_CLIENT_ID:-}
+            GOOGLE_LOGIN_CLIENT_SECRET: ${GOOGLE_LOGIN_CLIENT_SECRET:-}
+            APPLE_WEB_CLIENT_ID: ${APPLE_WEB_CLIENT_ID:-}
+            APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+            APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+            APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
             TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1,fc00::/7}
             MAIL_MAILER: ${MAIL_MAILER:-log}
             MAIL_SCHEME: ${MAIL_SCHEME:-}

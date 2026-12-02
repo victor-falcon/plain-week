@@ -6,6 +6,7 @@ import type {
     Notifications,
     Oidc,
     Saas,
+    SocialLogin,
 } from '@/types/auth';
 
 import type { Celebration, FlashToast } from '@/types/ui';
@@ -33,6 +34,8 @@ declare module '@inertiajs/core' {
             canRegister: boolean;
             saas: Saas;
             oidc: Oidc;
+            /** "Continue with Google" / "Continue with Apple": which buttons show. */
+            socialLogin: SocialLogin;
             /** "Send feedback" target: a mailto: in SaaS mode, GitHub Discussions otherwise. */
             feedbackUrl: string;
             integrations: Integrations;
