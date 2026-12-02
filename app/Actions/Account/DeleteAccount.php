@@ -42,8 +42,8 @@ final class DeleteAccount
     ) {}
 
     /**
-     * The account's store subscriptions that still renew, by store: what deleting it would cancel (Google Play) or
-     * leave running (App Store).
+     * What deleting the account does to its store subscriptions that still renew: `googlePlay` when it will cancel one
+     * (so not on an instance without a Play service account), `appStore` when one keeps renewing.
      *
      * @return array{googlePlay: bool, appStore: bool}
      */
@@ -52,7 +52,7 @@ final class DeleteAccount
         $renewing = self::renewing($user);
 
         return [
-            'googlePlay' => $renewing->contains('store', Store::GooglePlay),
+            'googlePlay' => GooglePlayConfig::configured() && $renewing->contains('store', Store::GooglePlay),
             'appStore' => $renewing->contains('store', Store::AppStore),
         ];
     }
@@ -87,9 +87,7 @@ final class DeleteAccount
      */
     private static function renewing(User $user): Collection
     {
-        return $user->storePurchases()->get()
-            ->filter(fn (StorePurchase $purchase) => $purchase->plan()?->isSubscription() === true && $purchase->state->renews())
-            ->values();
+        return $user->storePurchases()->get()->filter(fn (StorePurchase $purchase) => $purchase->renews())->values();
     }
 
     /**
@@ -123,10 +121,37 @@ final class DeleteAccount
                 continue;
             }
 
-            if (VerifiedPurchase::fromSubscription($answer)->state->renews()) {
-                $this->googlePlay->cancelSubscription($subscription->purchase_token);
+            if ($this->renewsAtGoogle($answer)) {
+                $this->cancel($subscription->purchase_token);
             }
         }
+    }
+
+    /**
+     * A refused cancel may only mean the subscription stopped renewing in the meantime (the user cancelled it in
+     * Google Play): it blocks the deletion only while Google still says it renews.
+     *
+     * @throws GooglePlayUnavailable
+     */
+    private function cancel(string $purchaseToken): void
+    {
+        try {
+            $this->googlePlay->cancelSubscription($purchaseToken);
+        } catch (GooglePlayUnavailable $e) {
+            $answer = $this->googlePlay->subscription($purchaseToken);
+
+            if ($answer !== null && $this->renewsAtGoogle($answer)) {
+                throw $e;
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $answer  a `SubscriptionPurchaseV2`
+     */
+    private function renewsAtGoogle(array $answer): bool
+    {
+        return VerifiedPurchase::fromSubscription($answer)->state->renews();
     }
 
     private function cancelSubscription(User $user): void

@@ -392,12 +392,15 @@ with `DEVELOPER_REQUESTED_STOP_PAYMENTS`, which can't be restored and refunds no
 the Stripe cancellation gives no refund). Google is asked where each one stands first (`subscriptionsv2.get`), so one
 whose stored state lags behind but already stopped renewing is not cancelled again; one Google no longer knows
 (`404`/`410`) counts as cancelled (reported when it should still be paid for, since a wrong package or key looks the
-same). When Google can't be reached the account is not deleted: Settings shows an error toast and the API answers
-`503` with `code: store_unavailable` (plus `error: temporarily_unavailable`, as for any other failure), so the app can
-say so and let the user retry. An instance without a service account can't cancel anything: that is reported and the
-account deleted. Lifetime purchases need nothing. The `store_purchases` rows go with the user, and later
+same). A refused cancel is checked against Google again: it blocks only while the subscription still renews, so a user
+who cancelled in Google Play meanwhile is not stuck. When Google can't be reached, or refuses the cancel of a
+subscription that renews, the account is not deleted (the message suggests trying again or cancelling in Google Play
+first): Settings shows an error toast and the API answers `503` with `code: store_unavailable` (plus
+`error: temporarily_unavailable`, as for any other failure), so the app can say so and let the user retry. An instance
+without a service account can't cancel anything: that is reported and the account deleted. Lifetime purchases need nothing. The `store_purchases` rows go with the user, and later
 notifications for their tokens are ignored. The delete dialog on the web says "Your Google Play subscription will be
-cancelled" when there is one; for an App Store subscription see [App Store](#app-store).
+cancelled" when there is one and the instance has a service account; for an App Store subscription see
+[App Store](#app-store).
 
 ### Real-time developer notifications
 

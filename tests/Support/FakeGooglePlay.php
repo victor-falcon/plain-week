@@ -27,6 +27,11 @@ class FakeGooglePlay implements GooglePlayApi
 
     public bool $acknowledgeFails = false;
 
+    /** Google refuses the cancel; with a state, the subscription is first moved to it (a change made meanwhile). */
+    public bool $cancelFails = false;
+
+    public ?string $stateWhenCancelFails = null;
+
     /**
      * @param  array<string, mixed>  $overrides
      */
@@ -100,6 +105,14 @@ class FakeGooglePlay implements GooglePlayApi
     public function cancelSubscription(string $purchaseToken): void
     {
         $this->ensureUp();
+
+        if ($this->cancelFails) {
+            if ($this->stateWhenCancelFails !== null && isset($this->subscriptions[$purchaseToken])) {
+                $this->subscriptions[$purchaseToken]['subscriptionState'] = $this->stateWhenCancelFails;
+            }
+
+            throw new GooglePlayUnavailable('Cancel refused (fake).');
+        }
 
         if (! isset($this->subscriptions[$purchaseToken])) {
             return;

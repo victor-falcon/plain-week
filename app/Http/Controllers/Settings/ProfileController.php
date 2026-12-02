@@ -64,7 +64,7 @@ class ProfileController extends Controller
         } catch (GooglePlayUnavailable $e) {
             report($e);
 
-            Inertia::flash('toast', ['type' => 'error', 'message' => __('Your Google Play subscription could not be cancelled right now, so your account was not deleted. Please try again.')]);
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Your Google Play subscription could not be cancelled right now, so your account was not deleted. Please try again later, or cancel the subscription in Google Play first.')]);
 
             return to_route('profile.edit');
         } catch (Throwable $e) {

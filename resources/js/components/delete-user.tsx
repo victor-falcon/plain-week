@@ -27,13 +27,15 @@ import { tRich } from '@/lib/i18n/rich';
 const APP_STORE_SUBSCRIPTIONS_URL =
     'https://apps.apple.com/account/subscriptions';
 
+/** Store subscriptions of the account that still renew: deleting cancels Google Play's but not the App Store's. */
+export type StoreSubscriptions = { googlePlay: boolean; appStore: boolean };
+
 type Props = {
     /** Confirmed recently (password, passkey or single sign-on): a password-less account needs it to delete itself. */
     passwordConfirmed?: boolean;
     /** The Google or Apple accounts linked to this account, where it can confirm instead. */
     socialConfirmProviders?: string[];
-    /** Store subscriptions of the account that still renew: deleting cancels Google Play's but not the App Store's. */
-    storeSubscriptions?: { googlePlay: boolean; appStore: boolean };
+    storeSubscriptions?: StoreSubscriptions;
 };
 
 export default function DeleteUser({

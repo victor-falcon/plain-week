@@ -97,6 +97,22 @@ test('when Google Play cannot be reached the account is kept and can be deleted 
         ->and($this->user->fresh())->toBeNull();
 });
 
+test('a refused cancel blocks the deletion only while Google still says the subscription renews', function () {
+    $this->play->subscribe('tok');
+    storePurchase($this->user, Store::GooglePlay, 'tok');
+    $this->play->cancelFails = true;
+
+    deleteInSettings($this->user)->assertRedirect(route('profile.edit'));
+    expect($this->user->fresh())->not->toBeNull();
+
+    // The user cancelled it in Google Play meanwhile: the cancel is refused, but nothing renews any more.
+    $this->play->stateWhenCancelFails = 'SUBSCRIPTION_STATE_CANCELED';
+    $this->play->subscriptions['tok']['subscriptionState'] = 'SUBSCRIPTION_STATE_ACTIVE';
+
+    deleteInSettings($this->user)->assertRedirect('/');
+    expect($this->user->fresh())->toBeNull();
+});
+
 test('a subscription Google no longer knows counts as cancelled', function () {
     Exceptions::fake();
     storePurchase($this->user, Store::GooglePlay, 'forgotten');
@@ -142,6 +158,14 @@ test('the profile page tells the delete dialog which store subscriptions still r
     storePurchase($this->user, Store::GooglePlay, 'active');
 
     expect(DeleteAccount::renewingStoreSubscriptions($this->user))->toBe(['googlePlay' => true, 'appStore' => true]);
+});
+
+test('without a Play service account the dialog does not promise to cancel the Play subscription', function () {
+    config(['services.google_play.service_account_json' => null, 'services.google_play.service_account_path' => null]);
+    storePurchase($this->user, Store::GooglePlay, 'active');
+
+    $this->actingAs($this->user)->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page
+        ->where('storeSubscriptions', ['googlePlay' => false, 'appStore' => false]));
 });
 
 test('without store purchases the dialog warns about none', function () {

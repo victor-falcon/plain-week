@@ -85,6 +85,14 @@ class StorePurchase extends Model
     }
 
     /**
+     * Whether it is a subscription that will charge again unless it is cancelled (`StorePurchaseState::renews()`).
+     */
+    public function renews(): bool
+    {
+        return $this->plan()?->isSubscription() === true && $this->state->renews();
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo

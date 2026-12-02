@@ -59,9 +59,9 @@ class MeController extends Controller
 
             return response()->json([
                 'error' => 'temporarily_unavailable',
-                'error_description' => 'Your Google Play subscription could not be cancelled right now, so the account was not deleted. Please try again.',
+                'error_description' => 'Your Google Play subscription could not be cancelled right now, so the account was not deleted. Please try again later, or cancel the subscription in Google Play first.',
                 'code' => 'store_unavailable',
-                'message' => __('Your Google Play subscription could not be cancelled right now, so your account was not deleted. Please try again.'),
+                'message' => __('Your Google Play subscription could not be cancelled right now, so your account was not deleted. Please try again later, or cancel the subscription in Google Play first.'),
             ], 503);
         } catch (Throwable $e) {
             report($e);
