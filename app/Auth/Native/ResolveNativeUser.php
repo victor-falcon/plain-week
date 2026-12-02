@@ -26,7 +26,8 @@ use Illuminate\Support\Str;
  *    app and only the first time, so the app passes it along as `$name`.
  *
  * An account with two-factor on is refused before anything is linked: the app has no way to pass the challenge, so it
- * signs in through the browser (OAuth) instead.
+ * signs in through the browser (OAuth) instead. The web sign-in with Google and Apple (`SocialLoginController`) shares
+ * these rules with `$allowTwoFactor`: it sends such an account through Fortify's challenge instead.
  */
 final class ResolveNativeUser
 {
@@ -38,17 +39,17 @@ final class ResolveNativeUser
     /**
      * @throws NativeSignInRefused
      */
-    public function __invoke(NativeIdentity $identity, ?string $name = null): User
+    public function __invoke(NativeIdentity $identity, ?string $name = null, bool $allowTwoFactor = false): User
     {
         try {
-            return $this->resolve($identity, $name);
+            return $this->resolve($identity, $name, $allowTwoFactor);
         } catch (UniqueConstraintViolationException) {
             // Two first sign-ins at once: the other one created or linked the account.
-            return $this->resolve($identity, $name);
+            return $this->resolve($identity, $name, $allowTwoFactor);
         }
     }
 
-    private function resolve(NativeIdentity $identity, ?string $name): User
+    private function resolve(NativeIdentity $identity, ?string $name, bool $allowTwoFactor): User
     {
         $linked = SocialAccount::query()
             ->where('provider', $identity->provider)
@@ -57,7 +58,7 @@ final class ResolveNativeUser
             ?->user;
 
         if ($linked !== null) {
-            return self::withoutTwoFactor($linked);
+            return $allowTwoFactor ? $linked : self::withoutTwoFactor($linked);
         }
 
         $email = Str::lower(trim((string) $identity->email));
@@ -69,7 +70,7 @@ final class ResolveNativeUser
         $existing = User::query()->whereRaw('lower(email) = ?', [$email])->first();
 
         if ($existing !== null) {
-            return $this->link(self::withoutTwoFactor($existing), $identity);
+            return $this->link($allowTwoFactor ? $existing : self::withoutTwoFactor($existing), $identity);
         }
 
         if (! Registration::open()) {

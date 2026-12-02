@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import Register from './register';
 
 let saasEnabled = false;
+let socialLogin = { google: false, apple: false };
 let savedTasks: number | undefined = 0;
 
 vi.mock('@/hooks/use-saved-task-count', () => ({
@@ -21,7 +22,9 @@ vi.mock('@inertiajs/react', () => ({
         href: string | { url: string };
     }) => <a href={typeof href === 'string' ? href : href.url}>{children}</a>,
     router: { visit: vi.fn() },
-    usePage: () => ({ props: { saas: { enabled: saasEnabled } } }),
+    usePage: () => ({
+        props: { saas: { enabled: saasEnabled }, socialLogin },
+    }),
     Form: ({
         children,
     }: {
@@ -47,6 +50,31 @@ describe('Register', () => {
     afterEach(() => {
         cleanup();
         savedTasks = 0;
+        socialLogin = { google: false, apple: false };
+    });
+
+    it('offers signing up with Google and Apple when they are on', () => {
+        socialLogin = { google: true, apple: true };
+        renderPage(false);
+
+        expect(
+            screen
+                .getByRole('link', { name: 'Continue with Google' })
+                .getAttribute('href'),
+        ).toBe('/auth/google/redirect');
+        expect(
+            screen.getByRole('link', { name: 'Continue with Apple' }),
+        ).toBeTruthy();
+        expect(screen.getByText('Or sign up with email')).toBeTruthy();
+    });
+
+    it('shows no provider buttons nor separator while both are off', () => {
+        renderPage(false);
+
+        expect(
+            screen.queryByRole('link', { name: /Continue with/ }),
+        ).toBeNull();
+        expect(screen.queryByText('Or sign up with email')).toBeNull();
     });
 
     it('asks to save the week in SaaS mode, with the tasks ready to save', () => {

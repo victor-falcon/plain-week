@@ -2,6 +2,9 @@ import { Form, usePage } from '@inertiajs/react';
 import { useRef } from 'react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import OidcButton from '@/components/auth/oidc-button';
+import SocialLoginButtons, {
+    useSocialProviders,
+} from '@/components/auth/social-login-buttons';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
@@ -21,15 +24,24 @@ import { t } from '@/lib/i18n';
 type Props = {
     /** Confirmed recently (password, passkey or single sign-on): a password-less account needs it to delete itself. */
     passwordConfirmed?: boolean;
+    /** The Google or Apple accounts linked to this account, where it can confirm instead. */
+    socialConfirmProviders?: string[];
 };
 
-export default function DeleteUser({ passwordConfirmed = false }: Props) {
+export default function DeleteUser({
+    passwordConfirmed = false,
+    socialConfirmProviders = [],
+}: Props) {
     const passwordInput = useRef<HTMLInputElement>(null);
     const { auth, oidc } = usePage().props;
-    // An account created through single sign-on has no password to type: it confirms at the IdP first.
+    // An account created through single sign-on, Google or Apple has no password to type: it confirms there first.
     const hasPassword = auth.hasPassword ?? true;
-    const mustConfirmWithOidc =
-        !hasPassword && !passwordConfirmed && (oidc?.enabled ?? false);
+    const canConfirmWithSocial =
+        useSocialProviders(socialConfirmProviders).length > 0;
+    const mustConfirmFirst =
+        !hasPassword &&
+        !passwordConfirmed &&
+        ((oidc?.enabled ?? false) || canConfirmWithSocial);
 
     return (
         <div className="space-y-6">
@@ -69,12 +81,16 @@ export default function DeleteUser({ passwordConfirmed = false }: Props) {
                                   )}
                         </DialogDescription>
 
-                        {mustConfirmWithOidc ? (
+                        {mustConfirmFirst ? (
                             <div className="space-y-4">
                                 <p className="text-sm text-muted-foreground">
                                     {t('settings.deleteUser.confirmFirst')}
                                 </p>
                                 <OidcButton confirm />
+                                <SocialLoginButtons
+                                    confirm
+                                    only={socialConfirmProviders}
+                                />
                             </div>
                         ) : (
                             <Form

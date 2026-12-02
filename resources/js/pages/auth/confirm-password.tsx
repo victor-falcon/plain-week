@@ -10,6 +10,10 @@ import {
     authInputClass,
 } from '@/components/auth/auth-form';
 import OidcButton, { oidcErrorMessage } from '@/components/auth/oidc-button';
+import SocialLoginButtons, {
+    socialErrorMessage,
+    useSocialProviders,
+} from '@/components/auth/social-login-buttons';
 import { FloatingCard } from '@/components/floating-card';
 import InputError from '@/components/input-error';
 import PasskeyVerify from '@/components/passkey-verify';
@@ -17,6 +21,7 @@ import PasswordInput from '@/components/password-input';
 import { store } from '@/routes/password/confirm';
 import { edit as editProfile } from '@/routes/profile';
 import { t } from '@/lib/i18n';
+import type { SocialError } from '@/types/auth';
 
 /** Closing goes to the settings the card floats over, not to the protected page. */
 function leave(): void {
@@ -30,6 +35,10 @@ type Props = {
     canConfirmWithOidc: boolean;
     /** Why the re-authentication at the IdP was turned down. */
     oidcError?: string | null;
+    /** The Google or Apple accounts linked to this account, where it can sign in again instead. */
+    socialConfirmProviders: string[];
+    /** Why the re-authentication with Google or Apple was turned down. */
+    socialError?: SocialError | null;
 };
 
 /**
@@ -40,11 +49,22 @@ export default function ConfirmPassword({
     hasPassword = true,
     canConfirmWithOidc = false,
     oidcError,
+    socialConfirmProviders = [],
+    socialError,
 }: Partial<Props>) {
-    const oidcMessage = oidcErrorMessage(oidcError);
-    // Without a password nor the IdP (single sign-on was turned off since), the form stays: resetting the password
+    const errorMessage =
+        oidcErrorMessage(oidcError) ?? socialErrorMessage(socialError);
+    const canConfirmWithSocial =
+        useSocialProviders(socialConfirmProviders).length > 0;
+    const canConfirmElsewhere = canConfirmWithOidc || canConfirmWithSocial;
+    // Without a password nor a provider to sign in again (turned off since), the form stays: resetting the password
     // by email is the way back.
-    const showPasswordForm = hasPassword || !canConfirmWithOidc;
+    const showPasswordForm = hasPassword || !canConfirmElsewhere;
+    const description = hasPassword
+        ? t('auth.confirmPasswordDescription')
+        : canConfirmWithSocial && !canConfirmWithOidc
+          ? t('auth.confirmWithSocialDescription')
+          : t('auth.confirmWithSsoDescription');
 
     return (
         <>
@@ -56,28 +76,26 @@ export default function ConfirmPassword({
                         ? t('auth.confirmYourPassword')
                         : t('auth.confirmItIsYou')
                 }
-                description={
-                    hasPassword
-                        ? t('auth.confirmPasswordDescription')
-                        : t('auth.confirmWithSsoDescription')
-                }
+                description={description}
                 onClose={leave}
             >
-                {oidcMessage && (
+                {errorMessage && (
                     <InputError
-                        message={oidcMessage}
+                        message={errorMessage}
                         role="alert"
                         className="text-center"
                     />
                 )}
 
-                {!hasPassword && !canConfirmWithOidc && (
+                {!hasPassword && !canConfirmElsewhere && (
                     <AuthStatus>{t('auth.confirmNoWayDescription')}</AuthStatus>
                 )}
 
                 {canConfirmWithOidc && (
                     <OidcButton confirm primary={!hasPassword} />
                 )}
+
+                <SocialLoginButtons confirm only={socialConfirmProviders} />
 
                 <PasskeyVerify
                     routes={{

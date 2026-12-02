@@ -27,6 +27,21 @@ export type Oidc = {
     label: string | null;
 };
 
+/** "Continue with Google" / "Continue with Apple" (config/social_login.php): which providers are on. */
+export type SocialLogin = {
+    google: boolean;
+    apple: boolean;
+};
+
+/** An identity provider of the web sign-in, the same as the native apps'. */
+export type SocialProvider = keyof SocialLogin;
+
+/** Why a sign-in with Google or Apple was turned down (`SocialLoginController`, `NativeSignInRefused`). */
+export type SocialError = {
+    provider: SocialProvider;
+    reason: string;
+};
+
 /** SaaS mode (`SAAS_ENABLED`): accounts without a paid plan sync as free accounts, with a weekly limit on new tasks. */
 export type Saas = {
     enabled: boolean;

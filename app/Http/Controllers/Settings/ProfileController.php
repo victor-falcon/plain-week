@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Actions\Account\DeleteAccount;
 use App\Auth\PasswordConfirmation;
+use App\Auth\Social\SocialLogin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
@@ -27,6 +28,8 @@ class ProfileController extends Controller
             'status' => $request->session()->get('status'),
             // A password-less account deletes itself without a password field, once it confirmed at the IdP.
             'passwordConfirmed' => PasswordConfirmation::recent($request),
+            // Where a password-less account linked to Google or Apple re-authenticates before deleting itself.
+            'socialConfirmProviders' => SocialLogin::confirmProviders($request->user()),
         ]);
     }
 

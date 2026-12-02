@@ -946,33 +946,34 @@ Laravel provides:
 
 ### Routes and access
 
-| Route                                        | Name                                  | Access                                                                               |
-| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
-| `GET /`                                      | `home`                                | Public. Renders the Inertia page `planner` for everyone.¹                            |
-| `POST /sync/push`                            | `sync.push`                           | `auth` (session + CSRF). `SyncController@push`.¹                                     |
-| `GET /sync/pull`                             | `sync.pull`                           | `auth` (session). `SyncController@pull`.¹                                            |
-| `/settings/*`                                |                                       | `auth`.                                                                              |
-| `GET /settings/data`                         | `data.edit`                           | `auth`. Inertia page `settings/data` (export / import run client-side).              |
-| `GET /settings/preferences`                  | `preferences.edit`                    | `auth`. Inertia page `settings/preferences` (values stored in the browser).          |
-| `GET /settings/labels`                       | `labels.edit`                         | `auth`. Inertia page `settings/labels` (names in IndexedDB, synced).                 |
-| `PATCH /settings/language`                   | `language.update`                     | `auth`. `{ language: <offered locale> \| null }` (`users.language`); redirects back. |
-| `GET /settings/integrations`                 | `integrations.edit`                   | `auth`. Inertia page `settings/integrations`; its Google card only when ² is met.    |
-| `GET /settings/integrations/google/connect`  | `integrations.google.connect`         | `auth`.¹ ² Redirects to Google's consent screen (`throttle:10,1`).                   |
-| `GET /settings/integrations/google/callback` | `integrations.google.callback`        | `auth`.¹ ² Google's OAuth redirect URI: stores the connection, creates the calendar. |
-| `DELETE /settings/integrations/google`       | `integrations.google.destroy`         | `auth`.² Deletes the calendar, revokes the grant, forgets the connection.            |
-| `POST /settings/integrations/ics`            | `integrations.ics.store`              | `auth`.¹ Enables the [ICS feed](#ics-feed), or gives it a new URL (`throttle:10,1`). |
-| `DELETE /settings/integrations/ics`          | `integrations.ics.destroy`            | `auth`. Disables the ICS feed (idempotent).                                          |
-| `GET /calendar/{token}.ics`                  | `ics-feed.show`                       | Public, no session (the token is the credential). See [ICS feed](#ics-feed).         |
-| `GET /settings/notifications`                | `notifications.edit`                  | `auth`.¹ ³ Inertia page `settings/notifications` (`morningTime`, `timezone`).        |
-| `PATCH /settings/notifications`              | `notifications.update`                | `auth`.¹ ³ `{ morning_time: 'HH:mm' }`; redirects back.                              |
-| `POST /notifications/subscriptions`          | `notifications.subscriptions.store`   | `auth`.¹ ³ This browser's `PushSubscription.toJSON()`; `204`.                        |
-| `DELETE /notifications/subscriptions`        | `notifications.subscriptions.destroy` | `auth`.³ `{ endpoint }`; `204`.                                                      |
-| `GET /settings/agents`                       | `agents.edit`                         | `auth`.⁴ Inertia page `settings/agents` (`mcpUrl`, `api`, tokens, apps, activity).   |
-| `POST /settings/agents/tokens`               | `agents.tokens.store`                 | `auth`.⁴ `{ name }`; flashes `newToken: { name, token }` once (`throttle:10,1`).     |
-| `DELETE /settings/agents/tokens/{token}`     | `agents.tokens.destroy`               | `auth`.⁴ Revokes one of the user's personal tokens (idempotent; never another's).    |
-| `DELETE /settings/agents/apps/{client}`      | `agents.apps.destroy`                 | `auth`.⁴ Disconnects an OAuth app: deletes the user's tokens and codes for it.       |
-| `POST /mcp` and the `/oauth`, `.well-known`  |                                       | See [MCP server](#mcp-server).                                                       |
-| `/api/v1/*`                                  | `api.*`                               | Bearer token (`auth:api`), except `/api/v1/auth/*`. See [App API](#app-api).         |
+| Route                                        | Name                                  | Access                                                                                                                                                                 |
+| -------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                                      | `home`                                | Public. Renders the Inertia page `planner` for everyone.¹                                                                                                              |
+| `POST /sync/push`                            | `sync.push`                           | `auth` (session + CSRF). `SyncController@push`.¹                                                                                                                       |
+| `GET /sync/pull`                             | `sync.pull`                           | `auth` (session). `SyncController@pull`.¹                                                                                                                              |
+| `/settings/*`                                |                                       | `auth`.                                                                                                                                                                |
+| `GET /settings/data`                         | `data.edit`                           | `auth`. Inertia page `settings/data` (export / import run client-side).                                                                                                |
+| `GET /settings/preferences`                  | `preferences.edit`                    | `auth`. Inertia page `settings/preferences` (values stored in the browser).                                                                                            |
+| `GET /settings/labels`                       | `labels.edit`                         | `auth`. Inertia page `settings/labels` (names in IndexedDB, synced).                                                                                                   |
+| `PATCH /settings/language`                   | `language.update`                     | `auth`. `{ language: <offered locale> \| null }` (`users.language`); redirects back.                                                                                   |
+| `GET /settings/integrations`                 | `integrations.edit`                   | `auth`. Inertia page `settings/integrations`; its Google card only when ² is met.                                                                                      |
+| `GET /settings/integrations/google/connect`  | `integrations.google.connect`         | `auth`.¹ ² Redirects to Google's consent screen (`throttle:10,1`).                                                                                                     |
+| `GET /settings/integrations/google/callback` | `integrations.google.callback`        | `auth`.¹ ² Google's OAuth redirect URI: stores the connection, creates the calendar.                                                                                   |
+| `DELETE /settings/integrations/google`       | `integrations.google.destroy`         | `auth`.² Deletes the calendar, revokes the grant, forgets the connection.                                                                                              |
+| `POST /settings/integrations/ics`            | `integrations.ics.store`              | `auth`.¹ Enables the [ICS feed](#ics-feed), or gives it a new URL (`throttle:10,1`).                                                                                   |
+| `DELETE /settings/integrations/ics`          | `integrations.ics.destroy`            | `auth`. Disables the ICS feed (idempotent).                                                                                                                            |
+| `GET /calendar/{token}.ics`                  | `ics-feed.show`                       | Public, no session (the token is the credential). See [ICS feed](#ics-feed).                                                                                           |
+| `GET /settings/notifications`                | `notifications.edit`                  | `auth`.¹ ³ Inertia page `settings/notifications` (`morningTime`, `timezone`).                                                                                          |
+| `PATCH /settings/notifications`              | `notifications.update`                | `auth`.¹ ³ `{ morning_time: 'HH:mm' }`; redirects back.                                                                                                                |
+| `POST /notifications/subscriptions`          | `notifications.subscriptions.store`   | `auth`.¹ ³ This browser's `PushSubscription.toJSON()`; `204`.                                                                                                          |
+| `DELETE /notifications/subscriptions`        | `notifications.subscriptions.destroy` | `auth`.³ `{ endpoint }`; `204`.                                                                                                                                        |
+| `GET /settings/agents`                       | `agents.edit`                         | `auth`.⁴ Inertia page `settings/agents` (`mcpUrl`, `api`, tokens, apps, activity).                                                                                     |
+| `POST /settings/agents/tokens`               | `agents.tokens.store`                 | `auth`.⁴ `{ name }`; flashes `newToken: { name, token }` once (`throttle:10,1`).                                                                                       |
+| `DELETE /settings/agents/tokens/{token}`     | `agents.tokens.destroy`               | `auth`.⁴ Revokes one of the user's personal tokens (idempotent; never another's).                                                                                      |
+| `DELETE /settings/agents/apps/{client}`      | `agents.apps.destroy`                 | `auth`.⁴ Disconnects an OAuth app: deletes the user's tokens and codes for it.                                                                                         |
+| `POST /mcp` and the `/oauth`, `.well-known`  |                                       | See [MCP server](#mcp-server).                                                                                                                                         |
+| `/auth/{google,apple}/*`                     | `social.*`                            | Guest, or `auth` with `?confirm=1`. [Sign in with Google and Apple on the web](#sign-in-with-google-and-apple-on-the-web); `POST /auth/apple/callback` has no session. |
+| `/api/v1/*`                                  | `api.*`                               | Bearer token (`auth:api`), except `/api/v1/auth/*`. See [App API](#app-api).                                                                                           |
 
 ¹ No `EnsureHasAccess` on the planner, the sync or Web Push: in SaaS mode an account without a paid plan uses them as a
 [free account](./saas.md#free-accounts). Billing and legal routes are listed in [saas.md](./saas.md).
@@ -1089,7 +1090,8 @@ leading spaces in `text`) round-trip exactly.
 | `welcomed_at`               | timestamp, nullable  | When the welcome email was claimed (SaaS mode, first access; see [saas.md](./saas.md#welcome-email))               |
 
 `social_accounts`: the Apple and Google identities an account signs in with from the apps
-([Native sign-in](#native-sign-in)), unique on `(provider, subject)` and on `(user_id, provider)`.
+([Native sign-in](#native-sign-in)) and on the web ([Sign in with Google and Apple on the
+web](#sign-in-with-google-and-apple-on-the-web)), unique on `(provider, subject)` and on `(user_id, provider)`.
 
 | Column     | Type                  | Notes                            |
 | ---------- | --------------------- | -------------------------------- |
@@ -1651,6 +1653,51 @@ minute per IP, CORS like the rest of `api/*`; `GET /api/v1/auth/providers` has 6
   the app shows in Settings › Agents & apps under the name it registered.
 
 Errors are `{ error, error_description }` (validation errors are Laravel's `422`).
+
+### Sign in with Google and Apple on the web
+
+"Continue with Google" and "Continue with Apple" on the login, sign-up and confirm-password pages (and under "Delete
+account" for a password-less account), signing into the **same account** as [native sign-in](#native-sign-in): the same
+`social_accounts` rows, provider names (`google`, `apple`) and ID token `sub`. Google's `sub` is per Google account;
+Apple's is per developer team, and the web Services ID belongs to the app's team, so both match the app's.
+
+- **Configuration** (`config/social_login.php`, `App\Auth\Social\SocialLogin`). Google: `GOOGLE_LOGIN_CLIENT_ID` and
+  `GOOGLE_LOGIN_CLIENT_SECRET`, a Web application OAuth client of its own (not Google Calendar's). Apple:
+  `APPLE_WEB_CLIENT_ID` (the Services ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (the `.p8` PEM;
+  literal `\n` become line breaks). A provider is on once all of its values are set and the instance is not
+  `OIDC_ONLY`, and Apple's key must parse (`openssl_pkey_get_private`); SaaS mode does not turn it off. Off, `App\Http\Middleware\EnsureSocialLoginEnabled` answers `404` on
+  its routes, and the shared `socialLogin` prop (`{ google, apple }`) hides its button.
+- **Routes** (`SocialLoginController`; `throttle:social-login`, 20 a minute per IP, on the redirect and
+  `throttle:social-login-callback`, 60, on the callbacks so a sign-in isn't cut off after the provider): `GET /auth/{provider}/redirect`
+  (`?confirm=1` to re-authenticate) and `GET /auth/{provider}/callback`, for `google` and `apple`. Apple's answer comes
+  as a cross-site `form_post` to `POST /auth/apple/callback`, registered **outside the web group** (bootstrap/app.php, with the route default `provider=apple`):
+  the session cookie is SameSite=Lax, so the browser doesn't send it on that POST, and a session started there would
+  only replace the real one (CSRF can't apply either). That handler keeps the posted `state`, `code`, `user` and `error`
+  in the cache for five minutes (strings of at most 4 KB) under a random key and answers `303` to the GET callback with `?handoff=<key>`; the
+  fields are pulled once, and `state` is then checked against the browser's session like Google's.
+- **Protocol** (`SocialLoginClient`). The authorization code flow with endpoints from each provider's discovery
+  document: `state` and a `nonce` kept in the session (`social_login.<provider>`); Google with `scope=openid email
+profile` (and `prompt=select_account` for a re-authentication), Apple with `scope=name email`, which makes Apple
+  answer with `response_mode=form_post`. The code is exchanged at the token endpoint with the client secret; Apple's is
+  an ES256 JWT (`iss` team, `sub` Services ID, `aud` `https://appleid.apple.com`, five minutes, `kid` the key id)
+  signed with the key through `firebase/php-jwt`. The returned ID token is checked by `VerifyIdToken` with the web
+  client id as the only audience and the session's nonce (so an app's token is never accepted here, nor the web's in
+  the app), then accepted once like the app's.
+- **Account** (`ResolveNativeUser`, the same rules as the app, with `allowTwoFactor`): linked `sub`, else the account
+  with the same verified email (linked; an account whose own email was never verified loses its earlier credentials
+  first), else a new password-less account while sign-up is open. Apple sends the name only on the first
+  authorization, as JSON in the posted `user` field; it names a new account (else the token's `name`, else the
+  email's local part). Apple's private relay addresses are verified emails (`email_verified` may be the string
+  `"true"`). An account with two-factor on goes through Fortify's challenge (`App\Auth\IdentityProviderLogin`, shared
+  with single sign-on) instead of being refused. A refusal is flashed as `socialError` (`{ provider, reason }`:
+  `failed`, `cancelled`, `missing_email`, `unverified_email`, `linked_elsewhere`, `registration_closed`,
+  `wrong_account`) and explained on the login page (`auth.socialError.*`).
+- **Re-authentication.** Only for a password-less account (an account with a password types it): the confirm page
+  and "Delete account" offer the providers linked to the account and on (`socialConfirmProviders`). The callback marks the password confirmed only for a `sub`
+  linked to the signed-in account (`wrong_account` otherwise) and returns like single sign-on's. Neither provider can
+  be told to log the user in again (no `prompt=login`; Apple sends no `auth_time`), so the proof is a fresh round trip
+  through the provider for a linked identity.
+- The callback never switches a signed-in browser to another account (only a re-authentication comes back signed in).
 
 ### Account deletion
 

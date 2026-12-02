@@ -4,11 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import Login from './login';
 
 type Oidc = { enabled: boolean; only: boolean; label: string | null };
+type SocialLogin = { google: boolean; apple: boolean };
 
-let pageProps: { oidc: Oidc; canRegister: boolean } = {
-    oidc: { enabled: false, only: false, label: null },
-    canRegister: true,
-};
+let pageProps: { oidc: Oidc; canRegister: boolean; socialLogin: SocialLogin } =
+    {
+        oidc: { enabled: false, only: false, label: null },
+        canRegister: true,
+        socialLogin: { google: false, apple: false },
+    };
 
 vi.mock('@inertiajs/react', () => ({
     Head: () => null,
@@ -41,16 +44,24 @@ vi.mock('@/components/passkey-verify', () => ({
 
 function renderPage(
     oidc: Partial<Oidc>,
-    props: { oidcError?: string; canRegister?: boolean; email?: string } = {},
+    props: {
+        oidcError?: string;
+        canRegister?: boolean;
+        email?: string;
+        socialLogin?: Partial<SocialLogin>;
+        socialError?: { provider: 'google' | 'apple'; reason: string };
+    } = {},
 ) {
     pageProps = {
         oidc: { enabled: false, only: false, label: null, ...oidc },
         canRegister: props.canRegister ?? true,
+        socialLogin: { google: false, apple: false, ...props.socialLogin },
     };
     render(
         <Login
             canResetPassword
             oidcError={props.oidcError}
+            socialError={props.socialError}
             email={props.email}
         />,
     );
@@ -119,5 +130,55 @@ describe('Login', () => {
         const email = screen.getByLabelText('Email') as HTMLInputElement;
         expect(email.value).toBe('ada@example.com');
         expect(document.activeElement).toBe(screen.getByLabelText('Password'));
+    });
+
+    it('shows no Google or Apple button while both are off', () => {
+        renderPage({});
+
+        expect(
+            screen.queryByRole('link', { name: /Continue with/ }),
+        ).toBeNull();
+        expect(screen.queryByText('Or log in with email')).toBeNull();
+    });
+
+    it('offers Google and Apple above the passkey and the form', () => {
+        renderPage({}, { socialLogin: { google: true, apple: true } });
+
+        expect(
+            screen
+                .getByRole('link', { name: 'Continue with Google' })
+                .getAttribute('href'),
+        ).toBe('/auth/google/redirect');
+        expect(
+            screen
+                .getByRole('link', { name: 'Continue with Apple' })
+                .getAttribute('href'),
+        ).toBe('/auth/apple/redirect');
+        expect(screen.getByRole('form', { name: 'Log in' })).toBeTruthy();
+    });
+
+    it('shows only the providers that are on', () => {
+        renderPage({}, { socialLogin: { apple: true } });
+
+        expect(
+            screen.getByRole('link', { name: 'Continue with Apple' }),
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('link', { name: 'Continue with Google' }),
+        ).toBeNull();
+    });
+
+    it('explains why the sign-in with a provider was refused', () => {
+        renderPage(
+            {},
+            {
+                socialLogin: { google: true },
+                socialError: { provider: 'google', reason: 'cancelled' },
+            },
+        );
+
+        expect(screen.getByRole('alert').textContent).toBe(
+            'Signing in with Google was cancelled.',
+        );
     });
 });

@@ -1,9 +1,11 @@
 <?php
 
 use App\Http\Controllers\Auth\OidcController;
+use App\Http\Controllers\Auth\SocialLoginController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SyncController;
 use App\Http\Middleware\EnsureOidcEnabled;
+use App\Http\Middleware\EnsureSocialLoginEnabled;
 use App\Http\Middleware\EnsureWebPushConfigured;
 use App\Http\Middleware\RememberTimezone;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +39,19 @@ Route::middleware([EnsureOidcEnabled::class, 'throttle:oidc'])->prefix('auth/oid
     Route::get('redirect', [OidcController::class, 'redirect'])->name('redirect');
     Route::get('callback', [OidcController::class, 'callback'])->name('callback');
 });
+
+// "Continue with Google" and "Continue with Apple" (config/social_login.php), and re-authenticating there instead of
+// typing a password (`?confirm=1`). 404 while the provider is not configured. Apple posts its answer to the same
+// callback URL: that POST is outside the web group (bootstrap/app.php).
+// Only starting a sign-in has the tight limit; its callbacks have a looser one, so a sign-in isn't cut off midway.
+Route::middleware(EnsureSocialLoginEnabled::class)
+    ->prefix('auth/{provider}')
+    ->whereIn('provider', ['google', 'apple'])
+    ->name('social.')
+    ->group(function () {
+        Route::get('redirect', [SocialLoginController::class, 'redirect'])->middleware('throttle:social-login')->name('redirect');
+        Route::get('callback', [SocialLoginController::class, 'callback'])->middleware('throttle:social-login-callback')->name('callback');
+    });
 
 require __DIR__.'/settings.php';
 require __DIR__.'/billing.php';

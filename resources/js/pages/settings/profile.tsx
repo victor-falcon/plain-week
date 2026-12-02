@@ -20,10 +20,13 @@ export default function Profile({
     mustVerifyEmail,
     status,
     passwordConfirmed,
+    socialConfirmProviders,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
     passwordConfirmed?: boolean;
+    /** The Google or Apple accounts linked to this account, where a password-less account confirms it is them. */
+    socialConfirmProviders?: string[];
 }) {
     const { auth } = usePage<PageProps>().props;
 
@@ -138,7 +141,10 @@ export default function Profile({
                 </Form>
             </div>
 
-            <DeleteUser passwordConfirmed={passwordConfirmed} />
+            <DeleteUser
+                passwordConfirmed={passwordConfirmed}
+                socialConfirmProviders={socialConfirmProviders}
+            />
         </>
     );
 }

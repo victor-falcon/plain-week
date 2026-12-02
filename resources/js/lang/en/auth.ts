@@ -119,6 +119,25 @@ export const auth = {
         'You logged in at your identity provider as someone else. Log in with the identity linked to this account.',
     'auth.oidcError.not_reauthenticated':
         'Your identity provider did not ask you to log in again, so it could not confirm it is you. Try again.',
+    /** "Continue with Google" / "Continue with Apple": the title both brands' button guidelines allow everywhere. */
+    'auth.continueWithGoogle': 'Continue with Google',
+    'auth.continueWithApple': 'Continue with Apple',
+    'auth.confirmWithSocialDescription':
+        'This is a secure area. Sign in again with the account you use for Plain Week before continuing.',
+    /** Why a sign-in with Google or Apple was turned down; `{provider}` is "Google" or "Apple". */
+    'auth.socialError.failed':
+        'Signing in with {provider} did not work. Try again.',
+    'auth.socialError.cancelled': 'Signing in with {provider} was cancelled.',
+    'auth.socialError.missing_email':
+        '{provider} did not share an email address, so no account could be found.',
+    'auth.socialError.unverified_email':
+        'An account with this email already exists, but {provider} has not verified the address. Log in the way you usually do, or reset your password with "Forgot it?".',
+    'auth.socialError.linked_elsewhere':
+        'The account with this email is already linked to another {provider} account.',
+    'auth.socialError.registration_closed':
+        'There is no account with this email, and sign-up is closed on this instance.',
+    'auth.socialError.wrong_account':
+        'You signed in to {provider} with another account. Use the one linked to this account.',
     'auth.confirmNoWayDescription':
         'This account has no password, and single sign-on is not available for it right now. Log out and log in again with single sign-on, or set a password with "Forgot it?" on the login page.',
 } as const;

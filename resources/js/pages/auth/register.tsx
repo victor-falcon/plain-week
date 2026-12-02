@@ -9,6 +9,9 @@ import {
     closeToPlanner,
 } from '@/components/auth/auth-form';
 import OidcButton from '@/components/auth/oidc-button';
+import SocialLoginButtons, {
+    useSocialProviders,
+} from '@/components/auth/social-login-buttons';
 import { FloatingCard } from '@/components/floating-card';
 import PasswordInput from '@/components/password-input';
 import TextLink from '@/components/text-link';
@@ -54,6 +57,7 @@ export default function Register({ passwordRules, email }: Props) {
     const { saas, oidc } = usePage().props;
     const saasEnabled = saas?.enabled ?? false;
     const savedTasks = useSavedTaskCount();
+    const hasSocialLogin = useSocialProviders().length > 0;
 
     return (
         <>
@@ -83,13 +87,12 @@ export default function Register({ passwordRules, email }: Props) {
                     </p>
                 ) : null}
 
-                {oidc?.enabled && (
-                    <>
-                        <OidcButton signUp />
-                        <AuthSeparator>
-                            {t('auth.orSignUpWithEmail')}
-                        </AuthSeparator>
-                    </>
+                {oidc?.enabled && <OidcButton signUp />}
+
+                <SocialLoginButtons />
+
+                {(oidc?.enabled || hasSocialLogin) && (
+                    <AuthSeparator>{t('auth.orSignUpWithEmail')}</AuthSeparator>
                 )}
 
                 <Form

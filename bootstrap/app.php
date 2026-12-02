@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\SocialLoginController;
 use App\Http\Controllers\Billing\AppStoreWebhookController;
 use App\Http\Controllers\Billing\GooglePlayNotificationController;
 use App\Http\Controllers\Billing\WebhookController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\RobotsController;
 use App\Http\Middleware\AddResourceMetadataHeader;
 use App\Http\Middleware\AddRobotsTag;
 use App\Http\Middleware\EnsureSaasEnabled;
+use App\Http\Middleware\EnsureSocialLoginEnabled;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetLocale;
@@ -46,6 +48,14 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::post('google-play/rtdn', GooglePlayNotificationController::class)
                 ->middleware(EnsureSaasEnabled::class)
                 ->name('google-play.rtdn');
+
+            // Sign in with Apple posts its answer here from appleid.apple.com (`form_post`). Outside the web group:
+            // the session cookie (SameSite=Lax) isn't sent on that cross-site POST, so a session would only replace
+            // it and CSRF can't apply. The handler hands the fields on to the GET callback. See SocialLoginController.
+            Route::post('auth/apple/callback', [SocialLoginController::class, 'handoff'])
+                ->defaults('provider', 'apple')
+                ->middleware([EnsureSocialLoginEnabled::class, 'throttle:social-login-callback'])
+                ->name('social.apple.handoff');
 
             // App Store Server Notifications v2, outside the web group too; the signed payload is the credential.
             Route::post('webhooks/app-store', AppStoreWebhookController::class)

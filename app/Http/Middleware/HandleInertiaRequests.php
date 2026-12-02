@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Auth\Oidc\Oidc;
 use App\Auth\Registration;
+use App\Auth\Social\SocialLogin;
 use App\Integrations\GoogleCalendar\GoogleOAuth;
 use App\Mcp\McpConfig;
 use App\Models\User;
@@ -65,6 +66,8 @@ class HandleInertiaRequests extends Middleware
             // Single sign-on through an OpenID Connect IdP (OIDC_*): the button and its label, and whether it is the
             // only way in.
             'oidc' => Oidc::props(),
+            // "Continue with Google" / "Continue with Apple" (config/social_login.php): which buttons show.
+            'socialLogin' => SocialLogin::props(),
             'saas' => [
                 'enabled' => (bool) config('saas.enabled'),
             ],

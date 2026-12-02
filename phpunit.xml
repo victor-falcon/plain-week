@@ -47,5 +47,8 @@
         <env name="OIDC_ISSUER" value="" force="true"/>
         <env name="OIDC_CLIENT_ID" value="" force="true"/>
         <env name="OIDC_ONLY" value="false" force="true"/>
+        <!-- No web sign-in with Google or Apple unless a test configures it (tests/Feature/Auth/SocialLoginTest.php). -->
+        <env name="GOOGLE_LOGIN_CLIENT_ID" value="" force="true"/>
+        <env name="APPLE_WEB_CLIENT_ID" value="" force="true"/>
     </php>
 </phpunit>
