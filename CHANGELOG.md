@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-02
+
 ### Added
 
 - **Sign in with Google and Sign in with Apple on the web.** The login and sign-up pages (and so the page the apps'
@@ -686,7 +688,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/victor-falcon/plain-week/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/victor-falcon/plain-week/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/victor-falcon/plain-week/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/victor-falcon/plain-week/compare/v0.4.3...v0.4.4
