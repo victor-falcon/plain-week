@@ -198,7 +198,7 @@ class BillingController extends Controller
                 'expiresAt' => $storePurchase->plan() === Plan::Lifetime ? null : $storePurchase->expires_at?->toIso8601String(),
             ],
             'hasStripeCustomer' => $user->hasStripeId(),
-            // Checkout refuses lifetime on top of a store plan, so it is not offered either.
+            // Not offered over a store plan: a store subscription would keep renewing after it, managed apart.
             'lifetimeOffer' => $plan === Plan::Lifetime || $storePurchase !== null ? null : $this->lifetimeOffer($catalog),
         ]);
     }
