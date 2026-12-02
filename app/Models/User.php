@@ -232,12 +232,20 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
      */
     public function storePlan(): ?Plan
     {
+        return $this->storePurchase()?->plan();
+    }
+
+    /**
+     * The store purchase that gives access now (lifetime first, then the subscription that runs longest), or null.
+     * Reads the loaded `storePurchases` relation: unset it after writing one.
+     */
+    public function storePurchase(): ?StorePurchase
+    {
         // Lifetime has no end, so it sorts first.
         return $this->storePurchases
             ->filter(fn (StorePurchase $purchase) => $purchase->grantsAccess())
             ->sortByDesc(fn (StorePurchase $purchase) => $purchase->expires_at?->getTimestamp() ?? PHP_INT_MAX)
-            ->first()
-            ?->plan();
+            ->first();
     }
 
     public function hasLifetime(): bool

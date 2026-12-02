@@ -358,6 +358,18 @@ export const settings = {
         '{used}/{limit} new tasks this week, resets {date}. Choose a plan for unlimited tasks.',
     'settings.billing.invoices': 'Invoices',
     'settings.billing.manage': 'Manage subscription',
+    /** A plan bought in a native app's store: `{store}` is one of the two names below. */
+    'settings.billing.storeAppStore': 'the App Store',
+    'settings.billing.storeGooglePlay': 'Google Play',
+    'settings.billing.storeEndsOn':
+        'Ends on {date}. Sync keeps working until then.',
+    'settings.billing.storePaymentFailed':
+        'The last renewal payment failed. Update your payment method in {store} to keep syncing.',
+    'settings.billing.storeManaged':
+        'Bought in {store}: change or cancel it there.',
+    'settings.billing.storeLifetime':
+        'Bought in {store}. Sync is included for good.',
+    'settings.billing.storeManage': 'Manage in {store}',
     'settings.billing.upgrade': 'Upgrade to lifetime',
     'settings.billing.upgradeDescription':
         'Pay once and stop paying for a subscription. Yours ends with the period you already paid for.',

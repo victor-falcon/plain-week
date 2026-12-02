@@ -93,6 +93,15 @@ fix the card. A subscriber never gets a second subscription either: switching be
 the Stripe customer portal, which must list both prices as products customers can switch to (Dashboard › Settings ›
 Billing › Customer portal › Subscriptions).
 
+When the plan comes from a store purchase ([Google Play](#google-play), [App Store](#app-store)), with the precedence
+of `User::plan()` (a web lifetime, then a Stripe subscription that gives access, win over a store subscription; a store
+lifetime wins over a Stripe subscription), Settings › Billing gets a `storePurchase` prop: the store (`app_store` or
+`google_play`), its state (`active`, `canceled`, `grace_period`) and `expiresAt` (null for lifetime), from
+`User::storePurchase()`, the purchase `storePlan()` reads. The page shows "Renews on …", "Ends on …" or the failed
+renewal, says the plan is managed in that store and links to the store's subscriptions page
+(`https://apps.apple.com/account/subscriptions`, `https://play.google.com/store/account/subscriptions`). The Stripe
+portal button shows only for a Stripe customer, as before, and "Upgrade to lifetime" is not offered over a store plan.
+
 `users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
 offer is shown once; it has no effect on access.
 
@@ -204,7 +213,7 @@ All behind `EnsureSaasEnabled` (`404` when SaaS mode is off), in `routes/billing
 | `GET /billing/success`                | `billing.success`             | `auth`. Checkout's success URL: fulfills the session right away (idempotent), then `/` (with the celebration) or `/plans?processing=1`               |
 | `POST /billing/lifetime-offer/seen`   | `billing.lifetime-offer.seen` | `auth`, `throttle:10,1`. The one-time Lifetime offer was shown: sets `lifetime_offer_seen_at` if it is null (idempotent), `204`                      |
 | `GET /billing/portal`                 | `billing.portal`              | `auth`. Redirects to the Stripe customer portal (cancel, payment method, invoices)                                                                   |
-| `GET /settings/billing`               | `billing.edit`                | `auth`. Settings › Billing: plan, renewal date, portal, "Upgrade to lifetime"                                                                        |
+| `GET /settings/billing`               | `billing.edit`                | `auth`. Settings › Billing: plan, renewal date, portal or store, "Upgrade to lifetime"                                                               |
 | `GET /billing/prices`                 | `billing.prices`              | Public, `throttle:60,1`. `{ plans }`: the prices formatted from Stripe (cached an hour; `monthly` is `null` without its price) and the featured code |
 | `GET /terms`, `GET /privacy`          | `legal.*`                     | Public. Terms of Service and Privacy Policy (seller from `SAAS_SELLER_NAME` / `SAAS_CONTACT_EMAIL`)                                                  |
 | `POST /stripe/webhook`                | `cashier.webhook`             | Outside the web group, Stripe signature checked with `STRIPE_WEBHOOK_SECRET`                                                                         |
@@ -370,8 +379,8 @@ it already has: a second subscription (`409` / "You already have this plan.") an
 A Play subscriber may still buy lifetime on the web; the Play subscription then keeps renewing until cancelled in
 Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and manual grants only.
 
-Not handled yet: Settings › Billing on the web shows a Play subscriber's plan, but no renewal date or way to cancel
-(that happens in Google Play). Deleting the account deletes its `store_purchases` rows but does not cancel a Play
+Settings › Billing on the web shows a Play plan with its renewal or end date and a link to the subscriptions page of
+Google Play, where it is cancelled ([Entitlement](#entitlement)). Not handled yet: deleting the account deletes its `store_purchases` rows but does not cancel a Play
 subscription: the user cancels it in Google Play, and later notifications for it are ignored.
 
 ### Real-time developer notifications
@@ -502,8 +511,8 @@ Apple retries a non-`2xx`). `throttle:120,1` per IP.
 Not handled, by design: `appAccountToken` is not required (ownership is the first account that sends a valid
 transaction); family-shared transactions (`inAppOwnershipType` `FAMILY_SHARED`) give the plan like a purchase when the
 products allow family sharing; and, as with Google Play, an App Store subscription keeps renewing after a web lifetime
-purchase or the account's deletion (only the user can cancel it, on the device). Settings › Billing shows the plan, but
-no renewal date or way to cancel.
+purchase or the account's deletion (only the user can cancel it, on the device). Settings › Billing shows the plan with
+its renewal or end date and a link to the App Store's subscriptions page ([Entitlement](#entitlement)).
 
 Tests never need Apple: `Tests\Support\FakeAppStore` makes a certificate chain like Apple's (P-256 root,
 intermediate and leaf with Apple's markers), signs transactions and notifications with it, and trusts its root.

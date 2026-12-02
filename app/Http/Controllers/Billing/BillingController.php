@@ -8,6 +8,7 @@ use App\Billing\PromotionCodes;
 use App\Billing\StartCheckout;
 use App\Billing\StripeCatalog;
 use App\Http\Controllers\Controller;
+use App\Models\StorePurchase;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -178,6 +179,7 @@ class BillingController extends Controller
         $user = $this->user($request);
         $subscription = $user->subscription('default');
         $plan = $user->plan();
+        $storePurchase = $this->planStorePurchase($user);
 
         return Inertia::render('settings/billing', [
             'plan' => $plan?->value,
@@ -189,9 +191,31 @@ class BillingController extends Controller
                 'endsAt' => $subscription->ends_at?->toIso8601String(),
                 'renewsAt' => $subscription->onGracePeriod() ? null : $subscription->currentPeriodEnd()?->toIso8601String(),
             ] : null,
+            // The plan bought in a native app's store: it is managed there, not in the Stripe portal.
+            'storePurchase' => $storePurchase === null ? null : [
+                'store' => $storePurchase->store->value,
+                'state' => $storePurchase->state->value,
+                'expiresAt' => $storePurchase->plan() === Plan::Lifetime ? null : $storePurchase->expires_at?->toIso8601String(),
+            ],
             'hasStripeCustomer' => $user->hasStripeId(),
-            'lifetimeOffer' => $plan === Plan::Lifetime ? null : $this->lifetimeOffer($catalog),
+            // Checkout refuses lifetime on top of a store plan, so it is not offered either.
+            'lifetimeOffer' => $plan === Plan::Lifetime || $storePurchase !== null ? null : $this->lifetimeOffer($catalog),
         ]);
+    }
+
+    /**
+     * The store purchase the plan comes from, with the precedence of `User::plan()`: a web lifetime and then an
+     * active Stripe subscription win over a store subscription; a store lifetime wins over a Stripe subscription.
+     */
+    private function planStorePurchase(User $user): ?StorePurchase
+    {
+        $purchase = $user->storePurchase();
+
+        if ($purchase === null || $user->hasLifetime()) {
+            return null;
+        }
+
+        return $purchase->plan() === Plan::Lifetime || ! $user->subscribed('default') ? $purchase : null;
     }
 
     /**

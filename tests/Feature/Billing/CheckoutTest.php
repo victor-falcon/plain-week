@@ -1,5 +1,9 @@
 <?php
 
+use App\Billing\Plan;
+use App\Billing\Store;
+use App\Billing\StorePurchaseState;
+use App\Models\StorePurchase;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -334,6 +338,76 @@ test('Settings › Billing shows a lifetime plan without an upgrade', function (
         ->assertInertia(fn (Assert $page) => $page->where('plan', 'lifetime')->where('lifetimeOffer', null));
 });
 
+test('Settings › Billing shows a Stripe plan without a store purchase', function () {
+    $this->actingAs(User::factory()->create(['lifetime_purchased_at' => now()]));
+
+    $this->get(route('billing.edit'))
+        ->assertInertia(fn (Assert $page) => $page->where('plan', 'lifetime')->where('storePurchase', null));
+});
+
+test('Settings › Billing shows a store subscription with its date and no lifetime upgrade', function (Store $store, StorePurchaseState $state) {
+    $expiresAt = now()->addWeek()->startOfSecond();
+    $user = User::factory()->create();
+    storePurchase($user, $store, Plan::Monthly, $state, $expiresAt);
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('settings/billing')
+            ->where('plan', 'monthly')
+            ->where('subscription', null)
+            ->where('storePurchase', [
+                'store' => $store->value,
+                'state' => $state->value,
+                'expiresAt' => $expiresAt->toIso8601String(),
+            ])
+            ->where('hasStripeCustomer', false)
+            ->where('lifetimeOffer', null));
+})->with([
+    'App Store, renewing' => [Store::AppStore, StorePurchaseState::Active],
+    'Google Play, renewing' => [Store::GooglePlay, StorePurchaseState::Active],
+    'App Store, cancelled' => [Store::AppStore, StorePurchaseState::Canceled],
+    'Google Play, in its grace period' => [Store::GooglePlay, StorePurchaseState::GracePeriod],
+]);
+
+test('Settings › Billing shows a store lifetime without a date', function () {
+    $user = User::factory()->create();
+    storePurchase($user, Store::GooglePlay, Plan::Lifetime, StorePurchaseState::Active, null);
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('plan', 'lifetime')
+            ->where('storePurchase', ['store' => 'google_play', 'state' => 'active', 'expiresAt' => null])
+            ->where('lifetimeOffer', null));
+});
+
+test('Settings › Billing shows the Stripe plan when it wins over a store subscription', function () {
+    $user = weeklySubscriber();
+    storePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
+    $this->actingAs($user);
+    $this->stripe->on('get', '/v1/subscription_items/si_test', [
+        'id' => 'si_test', 'object' => 'subscription_item', 'current_period_end' => now()->addWeek()->timestamp,
+    ]);
+
+    $this->get(route('billing.edit'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('plan', 'weekly')
+            ->where('storePurchase', null)
+            ->where('subscription.cancelled', false)
+            ->where('lifetimeOffer.price', '€16'));
+});
+
+test('Settings › Billing ignores a store purchase that no longer gives access', function () {
+    $user = User::factory()->create();
+    storePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Expired, now()->subDay());
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))
+        ->assertInertia(fn (Assert $page) => $page->where('plan', null)->where('storePurchase', null));
+});
+
 test('the portal opens for Stripe customers only', function () {
     $this->stripe->on('post', '/v1/billing_portal/sessions', ['id' => 'bps_test', 'object' => 'billing_portal.session', 'url' => 'https://billing.stripe.com/p/session/test']);
 
@@ -345,3 +419,15 @@ test('the portal opens for Stripe customers only', function () {
     expect($this->stripe->lastRequest('post', '/v1/billing_portal/sessions'))
         ->toMatchArray(['customer' => 'cus_test', 'return_url' => route('billing.edit')]);
 });
+
+function storePurchase(User $user, Store $store, Plan $plan, StorePurchaseState $state, ?DateTimeInterface $expiresAt): void
+{
+    (new StorePurchase)->forceFill([
+        'user_id' => $user->id,
+        'store' => $store,
+        'purchase_token' => 'token-'.$store->value,
+        'product_id' => $plan->storeProductId(),
+        'state' => $state,
+        'expires_at' => $expiresAt,
+    ])->save();
+}
