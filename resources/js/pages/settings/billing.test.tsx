@@ -36,7 +36,7 @@ function renderPage(props: Partial<Props>) {
             lifetimeSince={null}
             subscription={null}
             storePurchase={null}
-            renewingStoreSubscription={null}
+            renewingStoreSubscriptions={[]}
             hasStripeCustomer={false}
             lifetimeOffer={null}
             {...props}
@@ -52,8 +52,10 @@ const manageLinks = () =>
             '[data-test="manage-in-store"]',
         ),
     );
-const renewingNote = () =>
-    document.querySelector('[data-test="store-also-renewing"]')?.textContent;
+const renewingNotes = () =>
+    Array.from(
+        document.querySelectorAll('[data-test="store-also-renewing"] p'),
+    ).map((note) => note.textContent);
 
 afterEach(cleanup);
 
@@ -67,12 +69,12 @@ describe('Billing with a plan bought in a store', () => {
             screen.getByRole('link', { name: /Manage in Google Play/ }),
         ).toBe(link);
         expect(link.textContent).toBe(
-            'Manage in Google Play(opens in a new tab)',
+            'Manage in Google Play (opens in a new tab)',
         );
         expect(link.href).toBe(playMonthly.manageUrl);
         expect(link.target).toBe('_blank');
         expect(link.rel).toBe('noopener noreferrer');
-        expect(renewingNote()).toBeUndefined();
+        expect(renewingNotes()).toEqual([]);
     });
 
     it('links an App Store subscription to Apple', () => {
@@ -126,20 +128,43 @@ describe('Billing with a plan bought in a store', () => {
             plan: 'lifetime',
             lifetimeSince: '2026-11-01T10:00:00+00:00',
             hasStripeCustomer: true,
-            renewingStoreSubscription: playMonthly,
+            renewingStoreSubscriptions: [playMonthly],
         });
 
         expect(currentPlan()).toContain('Yours since November 1, 2026');
-        expect(renewingNote()).toBe(
-            'You also have a subscription in Google Play that keeps renewing. Cancel it there to stop paying for it.',
-        );
+        expect(renewingNotes()).toEqual([
+            'Your Monthly subscription in Google Play also renews on January 15, 2027. Cancel it there to stop paying for it.',
+        ]);
         expect(manageLinks().map((link) => link.href)).toEqual([
             playMonthly.manageUrl,
         ]);
         expect(screen.queryByRole('link', { name: 'Invoices' })).not.toBeNull();
     });
 
-    it('shows both links when a store subscription renews next to a store lifetime', () => {
+    it('points out each renewing store subscription with its own link, a failing one included', () => {
+        renderPage({
+            plan: 'lifetime',
+            renewingStoreSubscriptions: [
+                {
+                    ...playMonthly,
+                    store: 'app_store',
+                    manageUrl: 'https://apps.apple.com/account/subscriptions',
+                },
+                { ...playMonthly, plan: 'weekly', state: 'grace_period' },
+            ],
+        });
+
+        expect(renewingNotes()).toEqual([
+            'Your Monthly subscription in the App Store also renews on January 15, 2027. Cancel it there to stop paying for it.',
+            'A payment of your Weekly subscription in Google Play failed and is being retried. Cancel it there if you no longer need it.',
+        ]);
+        expect(manageLinks().map((link) => link.href)).toEqual([
+            'https://apps.apple.com/account/subscriptions',
+            playMonthly.manageUrl,
+        ]);
+    });
+
+    it('shows a link when a store subscription renews next to a store lifetime', () => {
         renderPage({
             plan: 'lifetime',
             storePurchase: {
@@ -149,10 +174,10 @@ describe('Billing with a plan bought in a store', () => {
                 expiresAt: null,
                 manageUrl: null,
             },
-            renewingStoreSubscription: playMonthly,
+            renewingStoreSubscriptions: [playMonthly],
         });
 
-        expect(renewingNote()).toContain('Google Play');
+        expect(renewingNotes()[0]).toContain('Google Play');
         expect(manageLinks()).toHaveLength(1);
     });
 

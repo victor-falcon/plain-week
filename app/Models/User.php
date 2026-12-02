@@ -12,6 +12,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -248,18 +249,24 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
-     * A store subscription the store keeps charging (see `StorePurchase::renews()`) next to the purchase the plan
-     * comes from (a web lifetime, a Stripe subscription, a store lifetime or another store subscription), so the user
-     * can be told to cancel it there: the one that runs longest, or null.
+     * The store subscriptions the store keeps charging (see `StorePurchase::renews()`) next to the purchase the plan
+     * comes from (a web or store lifetime, a Stripe subscription or a longer store subscription), so the user can be
+     * told to cancel them there; the one that runs longest first. Empty with SaaS mode off.
+     *
+     * @return Collection<int, StorePurchase>
      */
-    public function renewingStoreSubscription(): ?StorePurchase
+    public function renewingStoreSubscriptions(): Collection
     {
+        if (! config('saas.enabled')) {
+            return new Collection;
+        }
+
         $planPurchase = $this->planStorePurchase();
 
         return $this->storePurchases
             ->filter(fn (StorePurchase $purchase) => $purchase->renews() && $purchase->grantsAccess() && ! $purchase->is($planPurchase))
-            ->sortByDesc(fn (StorePurchase $purchase) => $purchase->expires_at?->getTimestamp())
-            ->first();
+            ->sortByDesc(fn (StorePurchase $purchase) => $purchase->expires_at?->getTimestamp() ?? 0)
+            ->values();
     }
 
     /**

@@ -104,9 +104,9 @@ shows "Renews on …", "Ends on …" or the failed renewal (a store lifetime: wh
 says the plan is managed in that store and links, in a new tab, to its page: Google Play's subscription itself
 (`https://play.google.com/store/account/subscriptions?sku=<product>&package=<GOOGLE_PLAY_PACKAGE_NAME>`, the plain list
 without a package name) or `https://apps.apple.com/account/subscriptions`. A store subscription that keeps renewing next
-to the plan (a web or store lifetime, a Stripe subscription, a longer store subscription) comes as
-`renewingStoreSubscription` (`User::renewingStoreSubscription()`, same shape): the page notes it still charges and links
-to cancel it. The Stripe portal button shows only for a Stripe customer, as before, and "Upgrade to lifetime" is not
+to the plan (a web or store lifetime, a Stripe subscription, a longer store subscription) is listed in
+`renewingStoreSubscriptions` (`User::renewingStoreSubscriptions()`, same shape, longest first): the page notes each one
+with its plan and renewal date (or its failing payment in the grace period) and links to cancel it. The Stripe portal button shows only for a Stripe customer, as before, and "Upgrade to lifetime" is not
 offered over a store plan.
 
 `users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the

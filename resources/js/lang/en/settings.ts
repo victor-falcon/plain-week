@@ -379,9 +379,12 @@ export const settings = {
     'settings.billing.storeManage': 'Manage in {store}',
     /** Read by screen readers after a link that opens a new tab. */
     'settings.billing.opensInNewTab': '(opens in a new tab)',
-    /** A store subscription that keeps renewing next to the plan (a lifetime, another subscription). */
+    /** A store subscription that keeps renewing next to the plan (a lifetime, another subscription). `{plan}` is Weekly or Monthly. */
     'settings.billing.storeAlsoRenewing':
-        'You also have a subscription in {store} that keeps renewing. Cancel it there to stop paying for it.',
+        'Your {plan} subscription in {store} also renews on {date}. Cancel it there to stop paying for it.',
+    /** The same, while the store retries a failed renewal payment of it. */
+    'settings.billing.storeAlsoRetrying':
+        'A payment of your {plan} subscription in {store} failed and is being retried. Cancel it there if you no longer need it.',
     'settings.billing.upgrade': 'Upgrade to lifetime',
     'settings.billing.upgradeDescription':
         'Pay once and stop paying for a subscription. Yours ends with the period you already paid for.',

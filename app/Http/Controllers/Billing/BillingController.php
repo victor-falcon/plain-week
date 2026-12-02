@@ -193,8 +193,8 @@ class BillingController extends Controller
             ] : null,
             // The plan bought in a native app's store: it is managed there, not in the Stripe portal.
             'storePurchase' => $this->storePurchase($storePurchase),
-            // A store subscription that keeps renewing next to the plan: the page says to cancel it in the store.
-            'renewingStoreSubscription' => $this->storePurchase($user->renewingStoreSubscription()),
+            // Store subscriptions that keep renewing next to the plan: the page says to cancel them in the store.
+            'renewingStoreSubscriptions' => $user->renewingStoreSubscriptions()->map($this->storePurchase(...))->all(),
             'hasStripeCustomer' => $user->hasStripeId(),
             // Not offered over a store plan: a store subscription would keep renewing after it, managed apart.
             'lifetimeOffer' => $plan === Plan::Lifetime || $storePurchase !== null ? null : $this->lifetimeOffer($catalog),
@@ -203,9 +203,10 @@ class BillingController extends Controller
 
     /**
      * A store purchase for Settings › Billing. `expiresAt` is null for lifetime, `purchasedAt` when the store does
-     * not say (Google Play), `manageUrl` where it is changed or cancelled (null for lifetime).
+     * not say (Google Play; for the App Store it is the newest transaction, the purchase itself for lifetime),
+     * `manageUrl` where it is changed or cancelled (null for lifetime).
      *
-     * @return array{store: string, plan: string|null, state: string, expiresAt: string|null, purchasedAt: string|null, manageUrl: string|null}|null
+     * @return ($purchase is null ? null : array{store: string, plan: string|null, state: string, expiresAt: string|null, purchasedAt: string|null, manageUrl: string|null})
      */
     private function storePurchase(?StorePurchase $purchase): ?array
     {

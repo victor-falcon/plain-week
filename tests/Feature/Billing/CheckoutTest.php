@@ -370,7 +370,7 @@ test('Settings › Billing shows a store subscription with its date and no lifet
                 'purchasedAt' => null,
                 'manageUrl' => $manageUrl,
             ])
-            ->where('renewingStoreSubscription', null)
+            ->where('renewingStoreSubscriptions', [])
             ->where('hasStripeCustomer', false)
             ->where('lifetimeOffer', null));
 })->with([
@@ -412,9 +412,10 @@ test('a store subscription that keeps renewing next to the plan is pointed out',
 
     $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
         ->where('plan', $plan)
-        ->where('renewingStoreSubscription.store', 'google_play')
-        ->where('renewingStoreSubscription.plan', 'monthly')
-        ->where('renewingStoreSubscription.manageUrl', PLAY_MONTHLY_SUBSCRIPTION));
+        ->has('renewingStoreSubscriptions', 1)
+        ->where('renewingStoreSubscriptions.0.store', 'google_play')
+        ->where('renewingStoreSubscriptions.0.plan', 'monthly')
+        ->where('renewingStoreSubscriptions.0.manageUrl', PLAY_MONTHLY_SUBSCRIPTION));
 })->with([
     'a web lifetime' => [fn () => User::factory()->create(['lifetime_purchased_at' => now()]), 'lifetime'],
     'a Stripe subscription' => [fn () => weeklySubscriber(), 'weekly'],
@@ -432,6 +433,19 @@ test('a store subscription that keeps renewing next to the plan is pointed out',
     }, 'monthly'],
 ]);
 
+test('every store subscription that keeps renewing is pointed out, the longest first', function () {
+    $user = User::factory()->create(['lifetime_purchased_at' => now()]);
+    giveStorePurchase($user, Store::GooglePlay, Plan::Weekly, StorePurchaseState::GracePeriod, now()->subDay());
+    giveStorePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
+        ->has('renewingStoreSubscriptions', 2)
+        ->where('renewingStoreSubscriptions.0.store', 'app_store')
+        ->where('renewingStoreSubscriptions.1.store', 'google_play')
+        ->where('renewingStoreSubscriptions.1.state', 'grace_period'));
+});
+
 test('a store subscription that no longer renews is not pointed out', function (StorePurchaseState $state, ?Closure $expiresAt) {
     $user = User::factory()->create(['lifetime_purchased_at' => now()]);
     giveStorePurchase($user, Store::GooglePlay, Plan::Monthly, $state, $expiresAt === null ? now()->addMonth() : $expiresAt());
@@ -439,7 +453,7 @@ test('a store subscription that no longer renews is not pointed out', function (
 
     $this->get(route('billing.edit'))->assertInertia(fn (Assert $page) => $page
         ->where('plan', 'lifetime')
-        ->where('renewingStoreSubscription', null));
+        ->where('renewingStoreSubscriptions', []));
 })->with([
     'cancelled' => [StorePurchaseState::Canceled, null],
     'expired' => [StorePurchaseState::Expired, fn () => now()->subDay()],

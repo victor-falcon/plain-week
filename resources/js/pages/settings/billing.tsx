@@ -1,5 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ExternalLink } from 'lucide-react';
 import { LegalLinks } from '@/components/billing/legal-links';
 import { LifetimePrice } from '@/components/billing/lifetime-price';
 import type { LifetimeOffer } from '@/components/billing/offers';
@@ -51,8 +52,8 @@ type Props = {
         renewsAt: string | null;
     } | null;
     storePurchase: StorePurchase | null;
-    /** A store subscription that keeps renewing next to the plan. */
-    renewingStoreSubscription: StorePurchase | null;
+    /** Store subscriptions that keep renewing next to the plan, longest first. */
+    renewingStoreSubscriptions: StorePurchase[];
     hasStripeCustomer: boolean;
     lifetimeOffer: LifetimeOffer | null;
 };
@@ -176,12 +177,46 @@ function ManageInStore({
             >
                 {t('settings.billing.storeManage', {
                     store: STORES[storePurchase.store].name(),
-                })}
+                })}{' '}
                 <span className="sr-only">
                     {t('settings.billing.opensInNewTab')}
                 </span>
+                <ExternalLink aria-hidden="true" />
             </a>
         </Button>
+    );
+}
+
+/**
+ * A store subscription that still charges next to the plan: what it is,
+ * when it renews and where to cancel it.
+ */
+function RenewingStoreSubscription({
+    storePurchase,
+}: {
+    storePurchase: StorePurchase;
+}) {
+    const params = {
+        plan:
+            storePurchase.plan === 'monthly'
+                ? t('settings.billing.monthly')
+                : t('settings.billing.weekly'),
+        store: STORES[storePurchase.store].name(),
+        date: formatDate(storePurchase.expiresAt),
+    };
+
+    return (
+        <div
+            className="flex flex-col items-start gap-2"
+            data-test="store-also-renewing"
+        >
+            <p className="text-sm text-muted-foreground">
+                {storePurchase.state === 'grace_period'
+                    ? t('settings.billing.storeAlsoRetrying', params)
+                    : t('settings.billing.storeAlsoRenewing', params)}
+            </p>
+            <ManageInStore storePurchase={storePurchase} />
+        </div>
     );
 }
 
@@ -257,7 +292,7 @@ export default function Billing({
     lifetimeSince,
     subscription,
     storePurchase,
-    renewingStoreSubscription,
+    renewingStoreSubscriptions,
     hasStripeCustomer,
     lifetimeOffer,
 }: Props) {
@@ -293,18 +328,14 @@ export default function Billing({
                             />
                         )}
                     </CardHeader>
-                    {renewingStoreSubscription !== null && (
-                        <CardContent>
-                            <p
-                                className="text-sm text-muted-foreground"
-                                data-test="store-also-renewing"
-                            >
-                                {t('settings.billing.storeAlsoRenewing', {
-                                    store: STORES[
-                                        renewingStoreSubscription.store
-                                    ].name(),
-                                })}
-                            </p>
+                    {renewingStoreSubscriptions.length > 0 && (
+                        <CardContent className="space-y-4">
+                            {renewingStoreSubscriptions.map((purchase) => (
+                                <RenewingStoreSubscription
+                                    key={`${purchase.store}-${purchase.plan}-${purchase.expiresAt}`}
+                                    storePurchase={purchase}
+                                />
+                            ))}
                         </CardContent>
                     )}
                     <CardFooter className="flex-wrap gap-2">
@@ -319,11 +350,6 @@ export default function Billing({
                             <ManageInStore
                                 storePurchase={storePurchase}
                                 primary
-                            />
-                        )}
-                        {renewingStoreSubscription !== null && (
-                            <ManageInStore
-                                storePurchase={renewingStoreSubscription}
                             />
                         )}
                         {hasStripeCustomer && (
