@@ -42,6 +42,8 @@ class AppServiceProvider extends ServiceProvider
 
     public const int SOCIAL_LOGIN_RATE_LIMIT = 20;
 
+    public const int SOCIAL_LOGIN_CALLBACK_RATE_LIMIT = 60;
+
     /**
      * Register any application services.
      */
@@ -117,6 +119,10 @@ class AppServiceProvider extends ServiceProvider
 
         // `/auth/google/*` and `/auth/apple/*`: the web sign-in, before there is a user. Per IP, like single sign-on.
         RateLimiter::for('social-login', fn (Request $request) => Limit::perMinute(self::SOCIAL_LOGIN_RATE_LIMIT)->by((string) $request->ip()));
+
+        // Their callbacks (Apple's sign-in alone is a POST and a GET): looser, so a sign-in behind a shared address
+        // isn't cut off after the provider. Each one still needs the state of a started sign-in.
+        RateLimiter::for('social-login-callback', fn (Request $request) => Limit::perMinute(self::SOCIAL_LOGIN_CALLBACK_RATE_LIMIT)->by((string) $request->ip()));
 
         // `/calendar/{token}.ics`: apps fetch it every 15 minutes or so. Per feed, and per IP against guessing tokens,
         // generous since a calendar service (iCloud, Outlook.com) fetches many users' feeds from the same addresses.

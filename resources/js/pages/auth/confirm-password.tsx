@@ -60,6 +60,11 @@ export default function ConfirmPassword({
     // Without a password nor a provider to sign in again (turned off since), the form stays: resetting the password
     // by email is the way back.
     const showPasswordForm = hasPassword || !canConfirmElsewhere;
+    const description = hasPassword
+        ? t('auth.confirmPasswordDescription')
+        : canConfirmWithSocial && !canConfirmWithOidc
+          ? t('auth.confirmWithSocialDescription')
+          : t('auth.confirmWithSsoDescription');
 
     return (
         <>
@@ -71,13 +76,7 @@ export default function ConfirmPassword({
                         ? t('auth.confirmYourPassword')
                         : t('auth.confirmItIsYou')
                 }
-                description={
-                    hasPassword
-                        ? t('auth.confirmPasswordDescription')
-                        : canConfirmWithOidc || !canConfirmWithSocial
-                          ? t('auth.confirmWithSsoDescription')
-                          : t('auth.confirmWithSocialDescription')
-                }
+                description={description}
                 onClose={leave}
             >
                 {errorMessage && (

@@ -308,7 +308,7 @@ browser sign-in shows the buttons too. Accounts are matched like in the apps: by
 then by the verified email (which links them), else a new account while sign-up is open. An account with two-factor
 on gets the two-factor challenge after the provider. A password-less account confirms with the same button where
 others type their password (Settings › Security, deleting the account). Each button shows only once its provider is
-fully configured; unlike single sign-on, both also work with `SAAS_ENABLED=true`, and both are off with
+fully configured (and, for Apple, the key can be read); unlike single sign-on, both also work with `SAAS_ENABLED=true`, and both are off with
 `OIDC_ONLY=true`.
 
 **Google.** In the [Google Cloud console](https://console.cloud.google.com/) (the project the apps' iOS/Android clients
@@ -334,7 +334,9 @@ with the team of the iOS app (Apple's user ids are per team, so only then do the
 Apple sends its answer back with a cross-site form POST to the return URL, which the browser makes without the session
 cookie; Plain Week takes it without a session and sends the browser on to finish the sign-in. With Apple's "Hide My
 Email" the account gets the private relay address; mail to it reaches the user only if the address that sends it is
-registered in Apple's **Private Email Relay** settings (Services › Sign in with Apple for Email Communication).
+registered in Apple's **Private Email Relay** settings (Services › Sign in with Apple for Email Communication). A
+relay address matches no account made with a real email, so someone who already has an account and hides their email
+at Apple gets a new, empty one: they should sign in with their email instead.
 
 If a sign-in fails ("Signing in with Google did not work"), the container logs have the provider's answer. The usual
 causes are a redirect or return URL that does not match `APP_URL` exactly, or an Apple key or Services ID of another

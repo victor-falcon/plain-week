@@ -1665,14 +1665,15 @@ Apple's is per developer team, and the web Services ID belongs to the app's team
   `GOOGLE_LOGIN_CLIENT_SECRET`, a Web application OAuth client of its own (not Google Calendar's). Apple:
   `APPLE_WEB_CLIENT_ID` (the Services ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (the `.p8` PEM;
   literal `\n` become line breaks). A provider is on once all of its values are set and the instance is not
-  `OIDC_ONLY`; SaaS mode does not turn it off. Off, `App\Http\Middleware\EnsureSocialLoginEnabled` answers `404` on
+  `OIDC_ONLY`, and Apple's key must parse (`openssl_pkey_get_private`); SaaS mode does not turn it off. Off, `App\Http\Middleware\EnsureSocialLoginEnabled` answers `404` on
   its routes, and the shared `socialLogin` prop (`{ google, apple }`) hides its button.
-- **Routes** (`SocialLoginController`, `throttle:social-login`, 20 a minute per IP): `GET /auth/{provider}/redirect`
+- **Routes** (`SocialLoginController`; `throttle:social-login`, 20 a minute per IP, on the redirect and
+  `throttle:social-login-callback`, 60, on the callbacks so a sign-in isn't cut off after the provider): `GET /auth/{provider}/redirect`
   (`?confirm=1` to re-authenticate) and `GET /auth/{provider}/callback`, for `google` and `apple`. Apple's answer comes
-  as a cross-site `form_post` to `POST /auth/apple/callback`, registered **outside the web group** (bootstrap/app.php):
+  as a cross-site `form_post` to `POST /auth/apple/callback`, registered **outside the web group** (bootstrap/app.php, with the route default `provider=apple`):
   the session cookie is SameSite=Lax, so the browser doesn't send it on that POST, and a session started there would
   only replace the real one (CSRF can't apply either). That handler keeps the posted `state`, `code`, `user` and `error`
-  in the cache for five minutes under a random key and answers `303` to the GET callback with `?handoff=<key>`; the
+  in the cache for five minutes (strings of at most 4 KB) under a random key and answers `303` to the GET callback with `?handoff=<key>`; the
   fields are pulled once, and `state` is then checked against the browser's session like Google's.
 - **Protocol** (`SocialLoginClient`). The authorization code flow with endpoints from each provider's discovery
   document: `state` and a `nonce` kept in the session (`social_login.<provider>`); Google with `scope=openid email
@@ -1691,8 +1692,8 @@ profile` (and `prompt=select_account` for a re-authentication), Apple with `scop
   with single sign-on) instead of being refused. A refusal is flashed as `socialError` (`{ provider, reason }`:
   `failed`, `cancelled`, `missing_email`, `unverified_email`, `linked_elsewhere`, `registration_closed`,
   `wrong_account`) and explained on the login page (`auth.socialError.*`).
-- **Re-authentication.** For a password-less account, the confirm page and "Delete account" offer the providers
-  linked to the account and on (`socialConfirmProviders`). The callback marks the password confirmed only for a `sub`
+- **Re-authentication.** Only for a password-less account (an account with a password types it): the confirm page
+  and "Delete account" offer the providers linked to the account and on (`socialConfirmProviders`). The callback marks the password confirmed only for a `sub`
   linked to the signed-in account (`wrong_account` otherwise) and returns like single sign-on's. Neither provider can
   be told to log the user in again (no `prompt=login`; Apple sends no `auth_time`), so the proof is a fresh round trip
   through the provider for a linked identity.

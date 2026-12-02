@@ -11,8 +11,8 @@ use Laravel\Fortify\Fortify;
 
 /**
  * What a login through an identity provider (single sign-on, Google, Apple) shares once the provider said who the
- * user is: signing in, through Fortify's two-factor challenge when the account has it on, and where a
- * re-authentication (instead of typing a password) returns.
+ * user is: signing in, through Fortify's two-factor challenge when the account has it on, and a re-authentication
+ * (instead of typing a password): marking the password confirmed and where it returns.
  */
 final class IdentityProviderLogin
 {
@@ -37,6 +37,17 @@ final class IdentityProviderLogin
         $request->session()->regenerate();
 
         return redirect()->intended(Fortify::redirects('login'));
+    }
+
+    /**
+     * The provider re-authenticated the signed-in account: it counts as confirming the password. Back to where
+     * `confirmTarget()` stored.
+     */
+    public static function confirmed(Request $request): RedirectResponse
+    {
+        $request->session()->passwordConfirmed();
+
+        return redirect()->intended(route('profile.edit'));
     }
 
     /**

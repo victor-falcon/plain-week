@@ -119,9 +119,7 @@ class OidcController extends Controller
             return $this->refused(true, OidcLoginRefused::NOT_REAUTHENTICATED);
         }
 
-        $request->session()->passwordConfirmed();
-
-        return redirect()->intended(route('profile.edit'));
+        return IdentityProviderLogin::confirmed($request);
     }
 
     /**

@@ -30,7 +30,15 @@ final class SocialLogin
             }
         }
 
-        return true;
+        // A key that can't be read would break every sign-in: no button rather than one that always fails.
+        return $provider !== NativeProvider::Apple || self::readableKey(config()->string('social_login.apple.private_key'));
+    }
+
+    private static function readableKey(string $pem): bool
+    {
+        static $readable = [];
+
+        return $readable[hash('sha256', $pem)] ??= openssl_pkey_get_private($pem) !== false;
     }
 
     /**
@@ -42,12 +50,17 @@ final class SocialLogin
     }
 
     /**
-     * The providers of this account that may re-authenticate it instead of a password (linked and on).
+     * The providers a password-less account may re-authenticate with instead of a password (linked and on). None for
+     * an account with a password: neither provider can be asked for a fresh login, so the password stays the proof.
      *
      * @return list<string>
      */
     public static function confirmProviders(User $user): array
     {
+        if ($user->hasPassword()) {
+            return [];
+        }
+
         $enabled = array_values(array_filter(NativeProvider::cases(), self::enabled(...)));
 
         if ($enabled === []) {

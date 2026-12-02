@@ -44,6 +44,9 @@ class SocialLoginController extends Controller
     /** How long the fields Apple posted wait for the browser's GET. */
     private const int HANDOFF_TTL = 300;
 
+    /** The longest field kept from a callback: a code, a state or Apple's `user` JSON are far shorter. */
+    private const int MAX_FIELD_LENGTH = 4096;
+
     public function redirect(Request $request, string $provider, SocialLoginClient $client): RedirectResponse
     {
         $provider = NativeProvider::from($provider);
@@ -84,10 +87,7 @@ class SocialLoginController extends Controller
     {
         $key = Str::random(40);
 
-        Cache::put(self::handoffKey($key), array_filter(
-            $request->only(['state', 'code', 'user', 'error']),
-            is_string(...),
-        ), self::HANDOFF_TTL);
+        Cache::put(self::handoffKey($key), self::stringFields($request->only(['state', 'code', 'user', 'error'])), self::HANDOFF_TTL);
 
         return redirect()->to(route('social.callback', ['provider' => NativeProvider::Apple->value, 'handoff' => $key]), 303);
     }
@@ -128,10 +128,11 @@ class SocialLoginController extends Controller
 
         try {
             $identity = $verify($provider, $client->idToken($provider, $fields['code']), $nonce, [SocialLogin::clientId($provider)]);
-        } catch (NativeSignInRefused) {
-            return $this->refused($provider, $confirm, self::FAILED);
         } catch (Throwable $e) {
-            report($e);
+            // A token we refuse (`NativeSignInRefused`) is expected; anything else (the provider, the key) is logged.
+            if (! $e instanceof NativeSignInRefused) {
+                report($e);
+            }
 
             return $this->refused($provider, $confirm, self::FAILED);
         }
@@ -152,7 +153,8 @@ class SocialLoginController extends Controller
     /**
      * The provider re-authenticated the signed-in account: it counts as confirming the password. Neither Google nor
      * Apple can be asked to log the user in again (no `prompt=login`, no `auth_time` from Apple), so the proof is a
-     * fresh round trip through the provider for an identity linked to this account.
+     * fresh round trip through the provider for an identity linked to this account. That is why only password-less
+     * accounts are offered it (`SocialLogin::confirmProviders`): an account with a password types it.
      */
     private function confirm(Request $request, NativeProvider $provider, NativeIdentity $identity): RedirectResponse
     {
@@ -168,9 +170,12 @@ class SocialLoginController extends Controller
             return $this->refused($provider, true, self::WRONG_ACCOUNT);
         }
 
-        $request->session()->passwordConfirmed();
+        // Offered only to password-less accounts; one with a password confirms with it.
+        if ($user->hasPassword()) {
+            return $this->refused($provider, true, self::FAILED);
+        }
 
-        return redirect()->intended(route('profile.edit'));
+        return IdentityProviderLogin::confirmed($request);
     }
 
     /**
@@ -184,10 +189,25 @@ class SocialLoginController extends Controller
             $key = $request->query('handoff');
             $fields = is_string($key) && $key !== '' ? Cache::pull(self::handoffKey($key)) : null;
 
-            return is_array($fields) ? array_filter($fields, is_string(...)) : [];
+            return is_array($fields) ? self::stringFields($fields) : [];
         }
 
-        return array_filter($request->only(['state', 'code', 'error']), is_string(...));
+        return self::stringFields($request->only(['state', 'code', 'error']));
+    }
+
+    /**
+     * The fields that are strings of a sane length; anything else is dropped (and so fails the state check).
+     *
+     * @param  array<mixed>  $fields
+     * @return array<string, string>
+     */
+    private static function stringFields(array $fields): array
+    {
+        return array_filter(
+            $fields,
+            fn (mixed $value, int|string $key) => is_string($key) && is_string($value) && strlen($value) <= self::MAX_FIELD_LENGTH,
+            ARRAY_FILTER_USE_BOTH,
+        );
     }
 
     /**

@@ -131,7 +131,7 @@ export const auth = {
     'auth.socialError.missing_email':
         '{provider} did not share an email address, so no account could be found.',
     'auth.socialError.unverified_email':
-        'An account with this email already exists, but {provider} has not verified the address. Log in with your password instead.',
+        'An account with this email already exists, but {provider} has not verified the address. Log in the way you usually do, or reset your password with "Forgot it?".',
     'auth.socialError.linked_elsewhere':
         'The account with this email is already linked to another {provider} account.',
     'auth.socialError.registration_closed':

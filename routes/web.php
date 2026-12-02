@@ -43,13 +43,14 @@ Route::middleware([EnsureOidcEnabled::class, 'throttle:oidc'])->prefix('auth/oid
 // "Continue with Google" and "Continue with Apple" (config/social_login.php), and re-authenticating there instead of
 // typing a password (`?confirm=1`). 404 while the provider is not configured. Apple posts its answer to the same
 // callback URL: that POST is outside the web group (bootstrap/app.php).
-Route::middleware([EnsureSocialLoginEnabled::class, 'throttle:social-login'])
+// Only starting a sign-in has the tight limit; its callbacks have a looser one, so a sign-in isn't cut off midway.
+Route::middleware(EnsureSocialLoginEnabled::class)
     ->prefix('auth/{provider}')
     ->whereIn('provider', ['google', 'apple'])
     ->name('social.')
     ->group(function () {
-        Route::get('redirect', [SocialLoginController::class, 'redirect'])->name('redirect');
-        Route::get('callback', [SocialLoginController::class, 'callback'])->name('callback');
+        Route::get('redirect', [SocialLoginController::class, 'redirect'])->middleware('throttle:social-login')->name('redirect');
+        Route::get('callback', [SocialLoginController::class, 'callback'])->middleware('throttle:social-login-callback')->name('callback');
     });
 
 require __DIR__.'/settings.php';

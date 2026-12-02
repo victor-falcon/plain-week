@@ -53,7 +53,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // the session cookie (SameSite=Lax) isn't sent on that cross-site POST, so a session would only replace
             // it and CSRF can't apply. The handler hands the fields on to the GET callback. See SocialLoginController.
             Route::post('auth/apple/callback', [SocialLoginController::class, 'handoff'])
-                ->middleware([EnsureSocialLoginEnabled::class, 'throttle:social-login'])
+                ->defaults('provider', 'apple')
+                ->middleware([EnsureSocialLoginEnabled::class, 'throttle:social-login-callback'])
                 ->name('social.apple.handoff');
 
             // App Store Server Notifications v2, outside the web group too; the signed payload is the credential.

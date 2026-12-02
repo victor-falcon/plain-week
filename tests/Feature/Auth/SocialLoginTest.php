@@ -185,6 +185,13 @@ describe('availability', function () {
         }
     })->with(['google', 'apple']);
 
+    test('an Apple key that cannot be read hides the button instead of failing every sign-in', function () {
+        config(['social_login.apple.private_key' => "-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----"]);
+
+        $this->get('/auth/apple/redirect')->assertNotFound();
+        $this->get(route('login'))->assertInertia(fn (Assert $page) => $page->where('socialLogin.apple', false));
+    });
+
     test('an unknown provider is not a route', function () {
         $this->get('/auth/facebook/redirect')->assertNotFound();
     });
@@ -436,6 +443,17 @@ describe('callback', function () {
             ->assertSessionHas('socialError.reason', 'failed');
     });
 
+    test('Apple fields too long to be real are dropped, which fails the sign-in', function () {
+        fakeSocialProviders();
+        $query = startSocialLogin(NativeProvider::Apple);
+
+        finishSocialLogin(NativeProvider::Apple, ['state' => $query['state'], 'code' => str_repeat('a', 5000)])
+            ->assertRedirect(route('login'))
+            ->assertSessionHas('socialError.reason', 'failed');
+
+        Http::assertNotSent(fn (HttpRequest $request) => str_ends_with($request->url(), '/token'));
+    });
+
     test('an ID token for another client or with another nonce is refused', function (array $claims) {
         socialLogin(NativeProvider::Google, $claims)
             ->assertRedirect(route('login'))
@@ -518,6 +536,20 @@ describe('re-authentication', function () {
             ->assertSessionHas('socialError', ['provider' => 'google', 'reason' => 'wrong_account']);
 
         $this->assertAuthenticatedAs($user);
+        expect(session('auth.password_confirmed_at'))->toBeNull();
+    });
+
+    test('an account with a password confirms with it, not with the provider', function () {
+        $user = User::factory()->create();
+        $user->socialAccounts()->create(['provider' => NativeProvider::Google, 'subject' => 'google-user-1']);
+
+        $this->actingAs($user)->get(route('password.confirm'))->assertInertia(fn (Assert $page) => $page
+            ->where('socialConfirmProviders', []));
+
+        socialLogin(NativeProvider::Google, confirm: true)
+            ->assertRedirect(route('password.confirm'))
+            ->assertSessionHas('socialError.reason', 'failed');
+
         expect(session('auth.password_confirmed_at'))->toBeNull();
     });
 
