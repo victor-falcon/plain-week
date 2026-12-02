@@ -39,4 +39,13 @@ interface GooglePlayApi
      * @throws GooglePlayUnavailable
      */
     public function acknowledgeProduct(string $productId, string $purchaseToken): void;
+
+    /**
+     * `purchases.subscriptionsv2.cancel` as the developer (`DEVELOPER_REQUESTED_STOP_PAYMENTS`): the subscription stops
+     * renewing and can't be restored; the paid period runs to its end, nothing is refunded. A subscription Google no
+     * longer knows (404, 410) has nothing left to cancel and returns quietly.
+     *
+     * @throws GooglePlayUnavailable
+     */
+    public function cancelSubscription(string $purchaseToken): void;
 }

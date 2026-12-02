@@ -12,6 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Settings › Billing on the web shows plans bought in the App Store or Google Play.** It shows the store, the
   renewal or end date (or a failed renewal) and links to the store's subscriptions page, where the plan is managed.
   "Upgrade to lifetime" is no longer offered over a store plan.
+- **Deleting the account cancels its Google Play subscription.** A Play subscription that still renews stops renewing
+  (no refund, the paid period runs out) before the account is deleted, from Settings › Profile and `DELETE /api/v1/me`.
+  When Google can't be reached the account is kept so the user can retry; the API then answers `503` with
+  `code: store_unavailable`. The delete dialog says the Play subscription will be cancelled, and warns an App Store
+  subscriber that Apple's subscription keeps renewing, with a link to cancel it. The Play service account needs the
+  **Manage orders and subscriptions** permission. See docs/saas.md#deleting-the-account.
+- The Coolify template lists `GOOGLE_PLAY_PACKAGE_NAME`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` and
+  `GOOGLE_PLAY_RTDN_TOKEN` (empty; only the hosted service uses them).
 
 ## [0.4.7] - 2026-12-02
 

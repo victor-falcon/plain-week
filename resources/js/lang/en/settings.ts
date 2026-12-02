@@ -46,6 +46,11 @@ export const settings = {
         'Once your account is deleted, all of its resources and data will also be permanently deleted.',
     'settings.deleteUser.confirmFirst':
         'Confirm it is you with single sign-on before deleting your account.',
+    /** `<link>` wraps the link to the Apple account's subscriptions page. */
+    'settings.deleteUser.appStore':
+        'Deleting your account does not cancel your App Store subscription. <link>Cancel it in your Apple account</link> so you are not charged again.',
+    'settings.deleteUser.googlePlay':
+        'Your Google Play subscription will be cancelled: it stops renewing and is not refunded.',
 
     // Security
     'settings.security.title': 'Security settings',

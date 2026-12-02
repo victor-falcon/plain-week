@@ -88,6 +88,26 @@ test('acknowledging posts to the acknowledge endpoints', function () {
     Http::assertSent(fn (Request $request) => $request->method() === 'POST' && $request->url() === PLAY_API.'products/plainweek_lifetime/tokens/tok:acknowledge');
 });
 
+test('cancelling posts to subscriptionsv2 cancel as the developer, and a subscription Google forgot needs nothing', function (int $status) {
+    Http::fake([...fakeGoogleToken(), PLAY_API.'*' => Http::response($status === 200 ? '' : ['error' => ['code' => $status]], $status)]);
+
+    (new HttpGooglePlayApi)->cancelSubscription('token/with+chars');
+
+    Http::assertSent(fn (Request $request) => $request->method() === 'POST'
+        && $request->url() === PLAY_API.'subscriptionsv2/tokens/token%2Fwith%2Bchars:cancel'
+        && $request['cancellationContext'] === ['cancellationType' => 'DEVELOPER_REQUESTED_STOP_PAYMENTS']);
+})->with([200, 404, 410]);
+
+test('a cancel Google refuses throws GooglePlayUnavailable', function (Closure $response) {
+    Http::fake([...fakeGoogleToken(), PLAY_API.'*' => $response]);
+
+    (new HttpGooglePlayApi)->cancelSubscription('tok');
+})->throws(GooglePlayUnavailable::class)->with([
+    'bad request' => fn () => fn () => Http::response('', 400),
+    'permission denied' => fn () => fn () => Http::response('', 403),
+    'unreachable' => fn () => fn () => throw new ConnectionException('timeout'),
+]);
+
 test('an unknown purchase is null', function (int $status) {
     Http::fake([...fakeGoogleToken(), PLAY_API.'*' => Http::response(['error' => ['code' => $status]], $status)]);
 

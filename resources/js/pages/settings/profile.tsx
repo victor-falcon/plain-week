@@ -21,12 +21,15 @@ export default function Profile({
     status,
     passwordConfirmed,
     socialConfirmProviders,
+    storeSubscriptions,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
     passwordConfirmed?: boolean;
     /** The Google or Apple accounts linked to this account, where a password-less account confirms it is them. */
     socialConfirmProviders?: string[];
+    /** Store subscriptions that still renew, for the delete dialog. */
+    storeSubscriptions?: { googlePlay: boolean; appStore: boolean };
 }) {
     const { auth } = usePage<PageProps>().props;
 
@@ -144,6 +147,7 @@ export default function Profile({
             <DeleteUser
                 passwordConfirmed={passwordConfirmed}
                 socialConfirmProviders={socialConfirmProviders}
+                storeSubscriptions={storeSubscriptions}
             />
         </>
     );

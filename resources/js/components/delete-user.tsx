@@ -8,6 +8,7 @@ import SocialLoginButtons, {
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -20,17 +21,25 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { t } from '@/lib/i18n';
+import { tRich } from '@/lib/i18n/rich';
+
+/** Where an App Store subscriber turns auto-renew off: Apple has no server API to cancel it. */
+const APP_STORE_SUBSCRIPTIONS_URL =
+    'https://apps.apple.com/account/subscriptions';
 
 type Props = {
     /** Confirmed recently (password, passkey or single sign-on): a password-less account needs it to delete itself. */
     passwordConfirmed?: boolean;
     /** The Google or Apple accounts linked to this account, where it can confirm instead. */
     socialConfirmProviders?: string[];
+    /** Store subscriptions of the account that still renew: deleting cancels Google Play's but not the App Store's. */
+    storeSubscriptions?: { googlePlay: boolean; appStore: boolean };
 };
 
 export default function DeleteUser({
     passwordConfirmed = false,
     socialConfirmProviders = [],
+    storeSubscriptions = { googlePlay: false, appStore: false },
 }: Props) {
     const passwordInput = useRef<HTMLInputElement>(null);
     const { auth, oidc } = usePage().props;
@@ -80,6 +89,34 @@ export default function DeleteUser({
                                       'settings.deleteUser.dialogDescriptionNoPassword',
                                   )}
                         </DialogDescription>
+
+                        {storeSubscriptions.appStore && (
+                            <Alert data-test="delete-user-app-store">
+                                <AlertDescription>
+                                    {tRich('settings.deleteUser.appStore', {
+                                        link: (text) => (
+                                            <a
+                                                href={
+                                                    APP_STORE_SUBSCRIPTIONS_URL
+                                                }
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                {text}
+                                            </a>
+                                        ),
+                                    })}
+                                </AlertDescription>
+                            </Alert>
+                        )}
+
+                        {storeSubscriptions.googlePlay && (
+                            <Alert data-test="delete-user-google-play">
+                                <AlertDescription>
+                                    {t('settings.deleteUser.googlePlay')}
+                                </AlertDescription>
+                            </Alert>
+                        )}
 
                         {mustConfirmFirst ? (
                             <div className="space-y-4">

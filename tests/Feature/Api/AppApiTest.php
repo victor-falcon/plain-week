@@ -1,5 +1,8 @@
 <?php
 
+use App\Billing\Store;
+use App\Billing\StorePurchaseState;
+use App\Models\StorePurchase;
 use App\Models\Task;
 use App\Models\User;
 use App\Providers\AppServiceProvider;
@@ -401,4 +404,27 @@ test('when Stripe cannot cancel the subscription the account is kept', function 
 
     expect($user->fresh())->not->toBeNull()
         ->and(Passport::token()->newQuery()->where('user_id', $user->id)->count())->toBe(1);
+});
+
+test('when Google Play cannot cancel a subscription the account is kept and the answer has a code for the app', function () {
+    enableSaas();
+    $play = useGooglePlay()->subscribe('tok');
+    $play->down = true;
+    $user = User::factory()->create();
+    $purchase = new StorePurchase(['store' => Store::GooglePlay, 'product_id' => 'plainweek_monthly', 'purchase_token' => 'tok', 'state' => StorePurchaseState::Active, 'expires_at' => now()->addMonth()]);
+    $purchase->user_id = $user->id;
+    $purchase->save();
+    $token = appOAuthToken($user);
+
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth($token))
+        ->assertServiceUnavailable()
+        ->assertJsonPath('code', 'store_unavailable')
+        ->assertJsonPath('error', 'temporarily_unavailable');
+
+    expect($user->fresh())->not->toBeNull();
+
+    $play->down = false;
+    $this->deleteJson(route('api.me.destroy'), headers: apiAuth($token))->assertNoContent();
+
+    expect($play->cancelled)->toBe(['tok'])->and($user->fresh())->toBeNull();
 });
