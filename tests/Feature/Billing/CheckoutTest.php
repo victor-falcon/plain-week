@@ -348,7 +348,7 @@ test('Settings › Billing shows a Stripe plan without a store purchase', functi
 test('Settings › Billing shows a store subscription with its date and no lifetime upgrade', function (Store $store, StorePurchaseState $state) {
     $expiresAt = now()->addWeek()->startOfSecond();
     $user = User::factory()->create();
-    storePurchase($user, $store, Plan::Monthly, $state, $expiresAt);
+    giveStorePurchase($user, $store, Plan::Monthly, $state, $expiresAt);
     $this->actingAs($user);
 
     $this->get(route('billing.edit'))
@@ -359,6 +359,7 @@ test('Settings › Billing shows a store subscription with its date and no lifet
             ->where('subscription', null)
             ->where('storePurchase', [
                 'store' => $store->value,
+                'plan' => 'monthly',
                 'state' => $state->value,
                 'expiresAt' => $expiresAt->toIso8601String(),
             ])
@@ -373,19 +374,19 @@ test('Settings › Billing shows a store subscription with its date and no lifet
 
 test('Settings › Billing shows a store lifetime without a date', function () {
     $user = User::factory()->create();
-    storePurchase($user, Store::GooglePlay, Plan::Lifetime, StorePurchaseState::Active, null);
+    giveStorePurchase($user, Store::GooglePlay, Plan::Lifetime, StorePurchaseState::Active, null);
     $this->actingAs($user);
 
     $this->get(route('billing.edit'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('plan', 'lifetime')
-            ->where('storePurchase', ['store' => 'google_play', 'state' => 'active', 'expiresAt' => null])
+            ->where('storePurchase', ['store' => 'google_play', 'plan' => 'lifetime', 'state' => 'active', 'expiresAt' => null])
             ->where('lifetimeOffer', null));
 });
 
 test('Settings › Billing shows the Stripe plan when it wins over a store subscription', function () {
     $user = weeklySubscriber();
-    storePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
+    giveStorePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Active, now()->addMonth());
     $this->actingAs($user);
     $this->stripe->on('get', '/v1/subscription_items/si_test', [
         'id' => 'si_test', 'object' => 'subscription_item', 'current_period_end' => now()->addWeek()->timestamp,
@@ -399,9 +400,38 @@ test('Settings › Billing shows the Stripe plan when it wins over a store subsc
             ->where('lifetimeOffer.price', '€16'));
 });
 
+test('Settings › Billing shows a store lifetime over a Stripe subscription', function () {
+    $user = weeklySubscriber();
+    giveStorePurchase($user, Store::AppStore, Plan::Lifetime, StorePurchaseState::Active, null);
+    $this->actingAs($user);
+    $this->stripe->on('get', '/v1/subscription_items/si_test', [
+        'id' => 'si_test', 'object' => 'subscription_item', 'current_period_end' => now()->addWeek()->timestamp,
+    ]);
+
+    $this->get(route('billing.edit'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('plan', 'lifetime')
+            ->where('storePurchase.store', 'app_store')
+            ->where('storePurchase.expiresAt', null)
+            ->where('hasStripeCustomer', true)
+            ->where('lifetimeOffer', null));
+});
+
+test('Settings › Billing shows a web lifetime over a store subscription', function () {
+    $user = User::factory()->create(['lifetime_purchased_at' => now()]);
+    giveStorePurchase($user, Store::GooglePlay, Plan::Weekly, StorePurchaseState::Active, now()->addWeek());
+    $this->actingAs($user);
+
+    $this->get(route('billing.edit'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('plan', 'lifetime')
+            ->where('lifetimeSince', fn (?string $since) => $since !== null)
+            ->where('storePurchase', null));
+});
+
 test('Settings › Billing ignores a store purchase that no longer gives access', function () {
     $user = User::factory()->create();
-    storePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Expired, now()->subDay());
+    giveStorePurchase($user, Store::AppStore, Plan::Monthly, StorePurchaseState::Expired, now()->subDay());
     $this->actingAs($user);
 
     $this->get(route('billing.edit'))
@@ -420,7 +450,7 @@ test('the portal opens for Stripe customers only', function () {
         ->toMatchArray(['customer' => 'cus_test', 'return_url' => route('billing.edit')]);
 });
 
-function storePurchase(User $user, Store $store, Plan $plan, StorePurchaseState $state, ?DateTimeInterface $expiresAt): void
+function giveStorePurchase(User $user, Store $store, Plan $plan, StorePurchaseState $state, ?DateTimeInterface $expiresAt): void
 {
     (new StorePurchase)->forceFill([
         'user_id' => $user->id,

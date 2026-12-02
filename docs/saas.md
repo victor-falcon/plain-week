@@ -93,13 +93,13 @@ fix the card. A subscriber never gets a second subscription either: switching be
 the Stripe customer portal, which must list both prices as products customers can switch to (Dashboard › Settings ›
 Billing › Customer portal › Subscriptions).
 
-When the plan comes from a store purchase ([Google Play](#google-play), [App Store](#app-store)), with the precedence
-of `User::plan()` (a web lifetime, then a Stripe subscription that gives access, win over a store subscription; a store
+When the plan comes from a store purchase ([Google Play](#google-play), [App Store](#app-store)), with the precedence of
+`User::plan()` (a web lifetime, then a Stripe subscription that gives access, win over a store subscription; a store
 lifetime wins over a Stripe subscription), Settings › Billing gets a `storePurchase` prop: the store (`app_store` or
-`google_play`), its state (`active`, `canceled`, `grace_period`) and `expiresAt` (null for lifetime), from
-`User::storePurchase()`, the purchase `storePlan()` reads. The page shows "Renews on …", "Ends on …" or the failed
-renewal, says the plan is managed in that store and links to the store's subscriptions page
-(`https://apps.apple.com/account/subscriptions`, `https://play.google.com/store/account/subscriptions`). The Stripe
+`google_play`), its plan, its state (`active`, `canceled`, `grace_period`) and `expiresAt` (null for lifetime), from
+`User::planStorePurchase()` (built on `storePurchase()`, the purchase `storePlan()` reads). The page shows "Renews on
+…", "Ends on …" or the failed renewal, says the plan is managed in that store and links to the store's subscriptions
+page (`https://apps.apple.com/account/subscriptions`, `https://play.google.com/store/account/subscriptions`). The Stripe
 portal button shows only for a Stripe customer, as before, and "Upgrade to lifetime" is not offered over a store plan.
 
 `users.lifetime_offer_seen_at` records when the account was shown the one-time Lifetime offer (null = never), so the
@@ -374,14 +374,16 @@ report the end of the paid period), until a notification puts it on hold, or at 
 
 `User::storePlan()` is the plan of the store purchases that give access now (lifetime first, then the subscription that
 runs longest); `hasAccess()` and `plan()` include it as described in [Entitlement](#entitlement). With it the
-[free tier](#free-accounts) stops applying. On the web the account syncs, and Checkout refuses what
-it already has: a second subscription (`409` / "You already have this plan.") and, after a Play lifetime, lifetime.
-A Play subscriber may still buy lifetime on the web; the Play subscription then keeps renewing until cancelled in
-Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and manual grants only.
+[free tier](#free-accounts) stops applying. On the web the account syncs, and Checkout refuses what it already has: a second
+subscription (`409` / "You already have this plan.") and, after a Play lifetime, lifetime. A Play subscriber may still
+buy lifetime on the web (from the plan choice: Settings › Billing does not offer it); the Play subscription then keeps
+renewing until cancelled in Google Play (the server does not cancel it). `users.lifetime_purchased_at` stays for web and
+manual grants only.
 
 Settings › Billing on the web shows a Play plan with its renewal or end date and a link to the subscriptions page of
-Google Play, where it is cancelled ([Entitlement](#entitlement)). Not handled yet: deleting the account deletes its `store_purchases` rows but does not cancel a Play
-subscription: the user cancels it in Google Play, and later notifications for it are ignored.
+Google Play, where it is cancelled ([Entitlement](#entitlement)). Not handled yet: deleting the account deletes its
+`store_purchases` rows but does not cancel a Play subscription: the user cancels it in Google Play, and later
+notifications for it are ignored.
 
 ### Real-time developer notifications
 

@@ -236,6 +236,18 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * The store purchase the plan comes from, with the precedence of `plan()`: a web lifetime wins over any store
+     * purchase, a store lifetime over a Stripe subscription, and a Stripe subscription that gives access over a store
+     * subscription. Null when the plan is not from a store or SaaS mode is off.
+     */
+    public function planStorePurchase(): ?StorePurchase
+    {
+        $purchase = config('saas.enabled') && ! $this->hasLifetime() ? $this->storePurchase() : null;
+
+        return $purchase !== null && ($purchase->plan() === Plan::Lifetime || ! $this->subscribed('default')) ? $purchase : null;
+    }
+
+    /**
      * The store purchase that gives access now (lifetime first, then the subscription that runs longest), or null.
      * Reads the loaded `storePurchases` relation: unset it after writing one.
      */
