@@ -1,6 +1,7 @@
 import { Toaster } from '@/components/ui/sonner';
 import { useFlashToast } from '@/hooks/use-flash-toast';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { COMPACT_PLANNER_QUERY } from '@/lib/platform';
 
 /** Toasts clear the home indicator and the browser's bottom bar. */
 const SAFE_BOTTOM = {
@@ -11,7 +12,7 @@ export function AppToaster() {
     useFlashToast();
     // The planner's phone and tablet layout (below `lg`): toasts sit at the
     // bottom center, where the thumb and the platform's own notices are.
-    const compact = useMediaQuery('(max-width: 1023px)');
+    const compact = useMediaQuery(COMPACT_PLANNER_QUERY);
 
     // A modal dialog turns off pointer events on the page; toasts keep them,
     // so an "Undo" stays clickable while the task dialog is open.

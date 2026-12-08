@@ -8,6 +8,7 @@ import {
     describe,
     expect,
     it,
+    onTestFinished,
     vi,
 } from 'vite-plus/test';
 import { ScopePromptProvider } from '@/components/planner/scope-prompt';
@@ -387,7 +388,13 @@ describe('TaskList on a touch screen', () => {
     it('uses the Android snackbar and a short vibration elsewhere', async () => {
         stubTouch(PIXEL);
         const vibrate = vi.fn(() => true);
-        vi.stubGlobal('navigator', Object.assign(navigator, { vibrate }));
+        Object.defineProperty(navigator, 'vibrate', {
+            configurable: true,
+            value: vibrate,
+        });
+        onTestFinished(() => {
+            delete (navigator as { vibrate?: unknown }).vibrate;
+        });
         const user = userEvent.setup();
         render(<Day />);
 
@@ -426,7 +433,9 @@ describe('TaskList on a touch screen', () => {
         await user.click(screen.getByLabelText(LABEL));
         await user.keyboard('Gym{Enter}');
 
-        await user.click(await screen.findByRole('button', { name: 'Open' }));
+        await user.click(
+            await screen.findByRole('button', { name: 'Open Gym' }),
+        );
 
         const [task] = await listTasksIn({ date: DAY });
         expect(onOpenTask).toHaveBeenCalledWith(task.id);
@@ -435,6 +444,37 @@ describe('TaskList on a touch screen', () => {
                 document.querySelector('[data-task-added-toast]'),
             ).toBeNull(),
         );
+    });
+
+    it('keeps one notice, for the latest task', async () => {
+        stubTouch(PIXEL);
+        const user = userEvent.setup();
+        render(<Day />);
+
+        for (const text of ['First', 'Second']) {
+            await user.click(screen.getByLabelText(LABEL));
+            await user.keyboard(`${text}{Enter}`);
+            await screen.findByRole('button', { name: text });
+        }
+
+        await screen.findByRole('button', { name: 'Open Second' });
+        expect(
+            document.querySelectorAll('[data-task-added-toast]'),
+        ).toHaveLength(1);
+    });
+
+    it('names the date when the task leaves the list', async () => {
+        stubTouch(PIXEL);
+        const user = userEvent.setup();
+        render(<Day />);
+
+        await user.click(screen.getByLabelText(LABEL));
+        await user.keyboard('Gym 15 Oct{Enter}');
+
+        // The next 15 Oct: its weekday and year depend on today.
+        expect(
+            await screen.findByText(/^Task added to \w+day 15 Oct/),
+        ).toBeTruthy();
     });
 
     it('shows no notice when the row loses focus with text', async () => {

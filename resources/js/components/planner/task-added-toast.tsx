@@ -7,6 +7,9 @@ import { isIos } from '@/lib/platform';
 /** How long the "Task added" notice stays up. */
 export const TASK_ADDED_TOAST_MS = 4000;
 
+/** One notice at a time: a newer task replaces it, so "Open" is the latest. */
+const TOAST_ID = 'task-added';
+
 type Look = 'ios' | 'android';
 
 type Props = {
@@ -46,6 +49,7 @@ function TaskAddedToast({ look, text, where, onOpen }: Props) {
                 <Button
                     type="button"
                     onClick={onOpen}
+                    aria-label={t('planner.openAddedTaskLabel', { text })}
                     className="h-9 shrink-0 rounded-full px-4 text-[15px] font-semibold"
                 >
                     {t('planner.openAddedTask')}
@@ -68,6 +72,7 @@ function TaskAddedToast({ look, text, where, onOpen }: Props) {
                 type="button"
                 variant="ghost"
                 onClick={onOpen}
+                aria-label={t('planner.openAddedTaskLabel', { text })}
                 className="h-10 shrink-0 rounded-full px-3 text-sm font-semibold tracking-[0.01em] text-[color-mix(in_oklab,var(--primary)_60%,var(--background))] hover:bg-background/10 hover:text-[color-mix(in_oklab,var(--primary)_60%,var(--background))] dark:hover:bg-background/10"
             >
                 {t('planner.openAddedTask')}
@@ -97,17 +102,17 @@ export function showTaskAddedToast({
     }
 
     toast.custom(
-        (id) => (
+        () => (
             <TaskAddedToast
                 look={look}
                 text={text}
                 where={where}
                 onOpen={() => {
-                    toast.dismiss(id);
+                    toast.dismiss(TOAST_ID);
                     onOpen();
                 }}
             />
         ),
-        { duration: TASK_ADDED_TOAST_MS },
+        { id: TOAST_ID, duration: TASK_ADDED_TOAST_MS },
     );
 }

@@ -74,7 +74,8 @@ Use `rtl:` variants (for example `rtl:rotate-180` on directional icons) when a l
   and drop (`@dnd-kit`), because shadcn has none.
 - The whole app is wrapped in `DirectionProvider` and `TooltipProvider` and renders a single `<AppToaster />`
   (`resources/js/app.tsx`; Sonner, bottom right, bottom center below `lg`, clear of the home indicator through
-  `env(safe-area-inset-bottom)`; it also turns Laravel flash toasts into Sonner toasts). Don't add more providers or toasters per page.
+  `env(safe-area-inset-bottom)`; it also turns Laravel flash toasts into Sonner toasts). Don't add more providers or
+  toasters per page.
 - Keep app behaviour out of `resources/js/components/ui/*` so components can be re-added with the CLI; put wrappers in
   `resources/js/components/` (see `app-toaster.tsx`).
 
@@ -390,10 +391,11 @@ Row behaviour:
 - The empty row is an `Input` that adds a task: Enter creates it and keeps focus in the empty row (now right below
   the new task). On a touch screen below `lg` (`(max-width: 1023px) and (pointer: coarse)`) Enter closes the row
   instead, so the keyboard goes away: the new task is highlighted for 1.2s (`bg-primary/10` and a start-side
-  `bg-primary` bar) and a 4s "Task added" notice offers "Open", which scrolls to the task and opens its dialog. On iOS it
-  is a translucent capsule ("Task added", "Monday · Book flights", a check and a primary "Open" pill); on Android and
-  any other touch platform a Material snackbar on the inverse surface (`bg-foreground`, "Task added to Monday", a text
-  "Open" action) with a 10ms vibration. Leaving the row creates the task without a notice. Esc cancels and leaves the list (blurs, also right after an Enter), leaving the row with text also
+  `bg-primary` bar) and a 4s "Task added" notice offers "Open", which scrolls to the task and opens its dialog (a newer
+  notice replaces it). On iOS it is a translucent capsule ("Task added", "Monday · Book flights", a check and a primary
+  "Open" pill); on Android and any other touch platform a Material snackbar on the inverse surface (`bg-foreground`,
+  "Task added to Monday", a text "Open" action) with a 10ms vibration. Leaving the row creates the task without a
+  notice. Esc cancels and leaves the list (blurs, also right after an Enter), leaving the row with text also
   creates it. A date and a time at the start or the end of the text become the task's
   ("Dentista jueves 16:00" → Thursday, `16:00`, text "Dentista"; "31 Dec 5pm Gym"; `lib/planner/smart-input.ts`,
   rules in [architecture.md](./architecture.md#smart-input)): "DD MMM", today/tomorrow/the day after and weekdays in

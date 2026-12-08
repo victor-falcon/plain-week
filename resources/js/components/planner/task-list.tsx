@@ -62,10 +62,10 @@ function DropIndicator() {
  * A ruled list: the tasks, then one empty row that appends new ones. Creating
  * with Enter keeps focus in that row, now below the new task, so typing can go
  * on. On a touch screen Enter closes the row instead (the keyboard goes away),
- * highlights the new task and offers to open it in a notice. On desktop the list fills the rest of its cell: ruled lines carry on
- * below the empty row to the bottom (a click there focuses the empty row, a
- * drop there lands at the end of the list), and the list scrolls on its own
- * when its tasks do not fit.
+ * highlights the new task and offers to open it in a notice. On desktop the
+ * list fills the rest of its cell: ruled lines carry on below the empty row to
+ * the bottom (a click there focuses the empty row, a drop there lands at the
+ * end of the list), and the list scrolls on its own when its tasks do not fit.
  */
 export function TaskList({
     placement,

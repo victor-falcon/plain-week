@@ -115,6 +115,7 @@ export const planner = {
     'planner.taskAddedWhere': '{where} · {text}',
     'planner.taskAddedTo': 'Task added to {where}',
     'planner.openAddedTask': 'Open',
+    'planner.openAddedTaskLabel': 'Open {text}',
     'planner.smartTitleHint':
         'Add a day or a time at the start or end, #label anywhere',
     'planner.smartTitleChips': 'Will be added with',
