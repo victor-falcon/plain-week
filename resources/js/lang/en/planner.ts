@@ -111,6 +111,11 @@ export const planner = {
     'planner.previousWeek': 'Previous week',
     'planner.nextWeek': 'Next week',
     'planner.addedTo': 'Added to {weekday} {date}',
+    'planner.taskAdded': 'Task added',
+    'planner.taskAddedWhere': '{where} · {text}',
+    'planner.taskAddedTo': 'Task added to {where}',
+    'planner.openAddedTask': 'Open',
+    'planner.openAddedTaskLabel': 'Open {text}',
     'planner.smartTitleHint':
         'Add a day or a time at the start or end, #label anywhere',
     'planner.smartTitleChips': 'Will be added with',

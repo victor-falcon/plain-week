@@ -43,14 +43,21 @@ type Props = {
     /** The keyboard cursor is on this row (it is the list's last stop). */
     isCursor?: boolean;
     /**
-     * Called with what the row read (text, date, time and colour) and the
-     * trimmed input when the row is submitted.
+     * Called with what the row read (text, date, time and colour), the
+     * trimmed input and how the row was submitted: Enter, or leaving it.
      */
-    onSubmit: (task: ParsedNewTask, input: string) => void;
+    onSubmit: (
+        task: ParsedNewTask,
+        input: string,
+        via: NewTaskSubmitVia,
+    ) => void;
     /** Called when Esc cancels the row and leaves the list. */
     onCancel?: () => void;
     className?: string;
 };
+
+/** How a new-task row was submitted. */
+export type NewTaskSubmitVia = 'enter' | 'blur';
 
 /**
  * Shared by the input and its mirror, so both lay the text out the same:
@@ -188,12 +195,12 @@ export function NewTaskRow({
         setActiveColor(undefined);
     };
 
-    const submit = () => {
+    const submit = (via: NewTaskSubmitVia) => {
         const input = valueRef.current.trim();
         reset();
 
         if (input !== '') {
-            onSubmit(parseNewTaskInput(input, today, labels), input);
+            onSubmit(parseNewTaskInput(input, today, labels), input, via);
         }
     };
 
@@ -251,7 +258,7 @@ export function NewTaskRow({
 
         if (event.key === 'Enter') {
             event.preventDefault();
-            submit();
+            submit('enter');
         } else if (event.key === 'Escape') {
             event.preventDefault();
             reset();
@@ -262,7 +269,7 @@ export function NewTaskRow({
 
     const handleBlur = () => {
         setFocused(false);
-        submit();
+        submit('blur');
     };
 
     const hasChips =

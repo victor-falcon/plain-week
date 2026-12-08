@@ -73,8 +73,9 @@ Use `rtl:` variants (for example `rtl:rotate-180` on directional icons) when a l
   with tokens and Tailwind classes. Do not hand-roll a primitive that shadcn already provides. The one exception is drag
   and drop (`@dnd-kit`), because shadcn has none.
 - The whole app is wrapped in `DirectionProvider` and `TooltipProvider` and renders a single `<AppToaster />`
-  (`resources/js/app.tsx`; Sonner, bottom right, it also turns Laravel flash toasts into Sonner
-  toasts). Don't add more providers or toasters per page.
+  (`resources/js/app.tsx`; Sonner, bottom right, bottom center below `lg`, clear of the home indicator through
+  `env(safe-area-inset-bottom)`; it also turns Laravel flash toasts into Sonner toasts). Don't add more providers or
+  toasters per page.
 - Keep app behaviour out of `resources/js/components/ui/*` so components can be re-added with the CLI; put wrappers in
   `resources/js/components/` (see `app-toaster.tsx`).
 
@@ -133,7 +134,8 @@ Installed in `resources/js/components/ui/` and where they are used:
 - **Toasts.** `toast()` from `sonner`. Destructive actions do not ask for confirmation: they act and offer an "Undo"
   action in the toast (delete, drop on an edge zone, quick moves: "Moved to Tue 13 Oct."). Write failures use
   `toast.error`. Toasts stay clickable over a modal dialog (`AppToaster` gives them `pointer-events-auto`), and a click
-  on one does not close the task dialog.
+  on one does not close the task dialog. A toast in a platform's own look is a `toast.custom` built from shadcn pieces
+  (`components/planner/task-added-toast.tsx`); `lib/platform.ts` says which platform.
 - **Scope prompt.** The one question the planner asks: on a recurring task, an `AlertDialog` with "Only this task" /
   "This and all future" (and Cancel). It is a choice, not a confirmation; see
   [Recurring tasks](#recurring-tasks).
@@ -387,14 +389,21 @@ follow Tweek; colors, radius and font come from the tokens.
 Row behaviour:
 
 - The empty row is an `Input` that adds a task: Enter creates it and keeps focus in the empty row (now right below
-  the new task), Esc cancels and leaves the list (blurs, also right after an Enter), leaving the row with text also
+  the new task). On a touch screen below `lg` (`(max-width: 1023px) and (pointer: coarse)`) Enter closes the row
+  instead, so the keyboard goes away: the new task is highlighted for 1.2s (`bg-primary/10` and a start-side
+  `bg-primary` bar) and a 4s "Task added" notice offers "Open", which scrolls to the task and opens its dialog (a newer
+  notice replaces it). On iOS it is a translucent capsule ("Task added", "Monday · Book flights", a check and a primary
+  "Open" pill); on Android and any other touch platform a Material snackbar on the inverse surface (`bg-foreground`,
+  "Task added to Monday", a text "Open" action) with a 10ms vibration. Leaving the row creates the task without a
+  notice. Esc cancels and leaves the list (blurs, also right after an Enter), leaving the row with text also
   creates it. A date and a time at the start or the end of the text become the task's
   ("Dentista jueves 16:00" → Thursday, `16:00`, text "Dentista"; "31 Dec 5pm Gym"; `lib/planner/smart-input.ts`,
   rules in [architecture.md](./architecture.md#smart-input)): "DD MMM", today/tomorrow/the day after and weekdays in
   English or Spanish, `17:30`, `16h` and `4pm`. Both need a word left as the title; an impossible one ("31 Feb Gym",
   "25:00 Gym") stays in the text, and so does one in the middle. A sentence that starts or ends with a date-like phrase
   ("2 may be late", "Gym 31 Dec") is read as a date too; the task can be edited. A task dated away from the
-  list it was typed in (Someday included) leaves it with an "Added to Thu 31 Dec" toast and focus stays in the row.
+  list it was typed in (Someday included) leaves it with an "Added to Thu 31 Dec" toast and focus stays in the row
+  (on a touch screen the "Task added" notice says "Thursday 31 Dec" instead).
 - A `#label` anywhere in the text gives the task that label's color and is taken out of the text ("Gym #pink now" →
   pink, "Gym now"); see [Smart title](#smart-title-in-the-new-task-row).
 - The row being typed in lifts with `shadow-md`, a background and extra horizontal padding.

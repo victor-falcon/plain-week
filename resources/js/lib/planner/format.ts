@@ -41,6 +41,11 @@ export function formatWeekday(dateKey: string): string {
     return dateFormat(WEEKDAY).format(parseDateKey(dateKey));
 }
 
+/** "Monday" for a 'YYYY-MM-DD' key. */
+export function formatFullWeekday(dateKey: string): string {
+    return dateFormat({ weekday: 'long' }).format(parseDateKey(dateKey));
+}
+
 /** "Mon, 12 Oct 2026" for a 'YYYY-MM-DD' key. */
 export function formatLongDate(dateKey: string): string {
     const date = parseDateKey(dateKey);
