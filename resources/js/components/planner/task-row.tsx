@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CircleCheck, GripVertical, Repeat } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import {
     CURSOR_ROW_CLASS,
     useCursorFocus,
@@ -204,6 +204,15 @@ export function TaskRow({
     // A finger is pressing the row: a long press must not open the
     // context menu (it is a drag), however the browser or Radix sends it.
     const touchPressed = useRef(false);
+    const rowRef = useRef<HTMLDivElement | null>(null);
+
+    // A task just added from a phone comes into view, clear of the notice
+    // at the bottom of the screen (`scroll-mb-28`).
+    useEffect(() => {
+        if (isJustAdded) {
+            rowRef.current?.scrollIntoView?.({ block: 'nearest' });
+        }
+    }, [isJustAdded]);
     const actions: TaskContextMenuActions = {
         onColorChange: (color) => {
             if (color !== task.color) {
@@ -223,7 +232,10 @@ export function TaskRow({
     return (
         <TaskContextMenu task={task} {...actions}>
             <div
-                ref={setNodeRef}
+                ref={(row) => {
+                    setNodeRef(row);
+                    rowRef.current = row;
+                }}
                 data-task-id={task.id}
                 data-cursor={isCursor || undefined}
                 data-just-added={isJustAdded || undefined}
@@ -268,7 +280,7 @@ export function TaskRow({
                     CURSOR_ROW_CLASS,
                     'max-lg:scroll-mt-20',
                     isJustAdded &&
-                        'bg-primary/10 before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:bg-primary',
+                        'scroll-mb-28 bg-primary/10 before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:bg-primary',
                     className,
                 )}
             >
