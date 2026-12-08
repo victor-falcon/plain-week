@@ -3,17 +3,19 @@ import {
     SortableContext,
     verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
-import { Fragment, useLayoutEffect, useRef } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
     useKeyboardCursor,
     useKeyboardCursorApi,
 } from '@/components/planner/keyboard-cursor';
 import { NewTaskRow } from '@/components/planner/new-task-row';
+import type { NewTaskSubmitVia } from '@/components/planner/new-task-row';
 import {
     listDroppableId,
     usePlannerDnd,
 } from '@/components/planner/planner-dnd';
+import { showTaskAddedToast } from '@/components/planner/task-added-toast';
 import { TaskRow } from '@/components/planner/task-row';
 import { allowsNewTask } from '@/lib/billing/free-limit';
 import { createTask, toggleDone } from '@/lib/db/tasks';
@@ -21,11 +23,16 @@ import type { TaskPlacement } from '@/lib/db/tasks';
 import { pushPromptStore } from '@/lib/notifications/prompt';
 import type { PlannerTask } from '@/lib/recurrence/expand';
 import { placementKey } from '@/lib/planner/drop';
-import { formatShortDate, formatWeekday } from '@/lib/planner/format';
+import {
+    formatFullWeekday,
+    formatShortDate,
+    formatWeekday,
+} from '@/lib/planner/format';
 import { rowKey } from '@/lib/planner/repeat';
 import type { ListDropData } from '@/lib/planner/drop';
 import type { ParsedNewTask } from '@/lib/planner/smart-input';
 import { t } from '@/lib/i18n';
+import { isTouchPlanner } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 
 type Props = {
@@ -39,6 +46,9 @@ type Props = {
     className?: string;
 };
 
+/** How long a task added from a phone stays highlighted. */
+const JUST_ADDED_MS = 1200;
+
 /** The insertion line shown while a dragged task is over this spot. */
 function DropIndicator() {
     return (
@@ -51,7 +61,8 @@ function DropIndicator() {
 /**
  * A ruled list: the tasks, then one empty row that appends new ones. Creating
  * with Enter keeps focus in that row, now below the new task, so typing can go
- * on. On desktop the list fills the rest of its cell: ruled lines carry on
+ * on. On a touch screen Enter closes the row instead (the keyboard goes away),
+ * highlights the new task and offers to open it in a notice. On desktop the list fills the rest of its cell: ruled lines carry on
  * below the empty row to the bottom (a click there focuses the empty row, a
  * drop there lands at the end of the list), and the list scrolls on its own
  * when its tasks do not fit.
@@ -82,6 +93,18 @@ export function TaskList({
     const { registerList, returnToList } = useKeyboardCursorApi();
     const cursorOnNewRow =
         cursor?.listKey === listKey && cursor.taskId === null;
+    // The task just added from a phone, highlighted for a moment.
+    const [justAdded, setJustAdded] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (justAdded === null) {
+            return;
+        }
+
+        const timer = setTimeout(() => setJustAdded(null), JUST_ADDED_MS);
+
+        return () => clearTimeout(timer);
+    }, [justAdded]);
 
     // Tell the keyboard cursor what this list shows.
     useLayoutEffect(() => {
@@ -103,10 +126,18 @@ export function TaskList({
     const handleSubmit = (
         { text, date, time, color }: ParsedNewTask,
         input: string,
+        via: NewTaskSubmitVia,
     ) => {
         const target = date === null ? placement : { ...placement, date };
         // A task dated elsewhere leaves this list: say where it went.
         const leavesList = date !== null && date !== placement.date;
+        // On a touch screen Enter closes the row: the keyboard goes away
+        // instead of asking for another task.
+        const closesRow = via === 'enter' && isTouchPlanner();
+
+        if (closesRow) {
+            newTaskInput.current?.blur();
+        }
 
         // A free account over its weekly limit: kept as a draft, the limit sheet opens.
         allowsNewTask({ text, date: target.date, time, color: color ?? 'none' })
@@ -117,11 +148,11 @@ export function TaskList({
                           text,
                           time,
                           ...(color && { color }),
-                      }).then(() => true)
-                    : false,
+                      })
+                    : null,
             )
             .then((created) => {
-                if (!created) {
+                if (created === null) {
                     return;
                 }
 
@@ -130,7 +161,14 @@ export function TaskList({
                     pushPromptStore.offer(text);
                 }
 
-                if (leavesList) {
+                if (closesRow) {
+                    setJustAdded(created.id);
+                    showTaskAddedToast({
+                        text,
+                        where: placeName(target.date, leavesList),
+                        onOpen: () => openAdded(created.id),
+                    });
+                } else if (leavesList) {
                     toast(
                         t('planner.addedTo', {
                             weekday: formatWeekday(date),
@@ -140,6 +178,14 @@ export function TaskList({
                 }
             })
             .catch(() => toast.error(t('planner.saveFailed', { text: input })));
+    };
+
+    // "Open" in the notice: bring the task into view, then open it.
+    const openAdded = (taskId: string) => {
+        document
+            .querySelector(`[data-task-id="${CSS.escape(taskId)}"]`)
+            ?.scrollIntoView?.({ block: 'center' });
+        onOpenTask(taskId);
     };
 
     // Esc leaves the list and puts the keyboard cursor on its new-task row.
@@ -173,6 +219,7 @@ export function TaskList({
                         <TaskRow
                             task={task}
                             isCursor={cursor?.taskId === task.id}
+                            isJustAdded={justAdded === task.id}
                             placement={placement}
                             tasks={listTasks}
                             onOpen={onOpenTask}
@@ -201,4 +248,18 @@ export function TaskList({
             />
         </div>
     );
+}
+
+/**
+ * Where a task went, for the "Task added" notice: "Monday", "Someday", or
+ * with its date ("Thursday 31 Dec") when it left the list it was typed in.
+ */
+function placeName(date: string | null, leftList: boolean): string {
+    if (date === null) {
+        return t('planner.someday');
+    }
+
+    const weekday = formatFullWeekday(date);
+
+    return leftList ? `${weekday} ${formatShortDate(date)}` : weekday;
 }

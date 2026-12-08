@@ -1,3 +1,4 @@
+import { isIos } from '@/lib/platform';
 import { SyncHttpError, send, timeZoneHeader } from '@/lib/sync/transport';
 import {
     destroy,
@@ -28,14 +29,6 @@ export type DeviceState = {
 
 /** How long `enable()` waits for the service worker to be active. */
 export const WORKER_READY_TIMEOUT_MS = 10_000;
-
-function isIos(): boolean {
-    return (
-        /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        // iPadOS reports itself as a Mac.
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    );
-}
 
 /** Opened from the Home Screen (or any installed app window). */
 function isStandalone(): boolean {

@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-08
+
+### Changed
+
+- **Adding a task on a phone closes the row.** On a touch screen, Enter in a new-task row creates the task and closes
+  the row, so the keyboard goes away instead of asking for another task. The new task is highlighted for a moment and
+  a notice ("Task added", in the iOS or Android look) offers "Open", which opens the task. Desktop keeps typing in the
+  next empty row. On phones and tablets toasts now sit at the bottom center, clear of the home indicator.
+
 ## [0.4.8] - 2026-12-03
 
 ### Changed
@@ -708,7 +717,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/victor-falcon/plain-week/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/victor-falcon/plain-week/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/victor-falcon/plain-week/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/victor-falcon/plain-week/compare/v0.4.5...v0.4.6

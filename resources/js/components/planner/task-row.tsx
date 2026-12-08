@@ -47,6 +47,8 @@ type Props = {
     tasks: PlannerTask[];
     /** The keyboard cursor is on this task. */
     isCursor?: boolean;
+    /** Just added from a phone: highlighted for a moment. */
+    isJustAdded?: boolean;
     /** Opens the task (click, Enter or Space on its text). */
     onOpen: (taskId: string) => void;
     onToggleDone: (taskId: string) => void;
@@ -167,6 +169,7 @@ export function TaskRow({
     placement,
     tasks,
     isCursor = false,
+    isJustAdded = false,
     onOpen,
     onToggleDone,
     className,
@@ -223,6 +226,7 @@ export function TaskRow({
                 ref={setNodeRef}
                 data-task-id={task.id}
                 data-cursor={isCursor || undefined}
+                data-just-added={isJustAdded || undefined}
                 {...listeners}
                 onPointerDown={(event) => {
                     // Only presses on the row itself, not ones bubbling up
@@ -263,6 +267,8 @@ export function TaskRow({
                     // button, scrolled clear of the sticky header on phones.
                     CURSOR_ROW_CLASS,
                     'max-lg:scroll-mt-20',
+                    isJustAdded &&
+                        'bg-primary/10 before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:bg-primary',
                     className,
                 )}
             >
