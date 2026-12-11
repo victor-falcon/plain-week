@@ -39,9 +39,12 @@ return [
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
             'busy_timeout' => env('DB_BUSY_TIMEOUT', 5000),
-            'journal_mode' => null,
+            // The web server, the scheduler and the queue worker share the file. WAL lets readers run beside the
+            // writer, and IMMEDIATE takes the write lock when a transaction begins, so a busy writer waits out
+            // busy_timeout instead of failing at once with "database is locked" when a read transaction upgrades.
+            'journal_mode' => env('DB_JOURNAL_MODE', 'wal'),
             'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         'mysql' => [

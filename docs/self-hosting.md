@@ -62,6 +62,9 @@ echo "base64:$(openssl rand -base64 32)"
 | `APP_LOCALE`                 | `en`                                    | Language for browsers that ask for none the instance offers, and for push notifications of accounts on "Browser default". Must be `en` or a locale with a translation file (see [Translations](#translations))                                                              |
 | `TRANSLATIONS_PATH`          | `/app/storage/translations`             | Directory of `<locale>.json` translation files that add languages or reword English (see [Translations](#translations)). Missing or empty: English only                                                                                                                     |
 | `DB_DATABASE`                | `/app/storage/database/database.sqlite` | The SQLite file. Keep it under `/app/storage` so it lives on the volume                                                                                                                                                                                                     |
+| `DB_JOURNAL_MODE`            | `wal`                                   | SQLite journal mode. WAL lets the server, scheduler and worker read while one writes. Set `delete` if the volume is a network share (NFS, SMB), where WAL breaks; stop the container to switch                                                                              |
+| `DB_TRANSACTION_MODE`        | `IMMEDIATE`                             | How SQLite transactions begin. `IMMEDIATE` takes the write lock up front, so a writer waits for the lock instead of failing with "database is locked"                                                                                                                       |
+| `DB_BUSY_TIMEOUT`            | `5000`                                  | Milliseconds a writer waits for the SQLite lock before it fails                                                                                                                                                                                                             |
 | `TRUSTED_PROXIES`            | private ranges                          | Proxies whose `X-Forwarded-*` headers are trusted: comma-separated IPs/CIDRs, or `*` (any caller). The default trusts loopback and private networks (`127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1,fc00::/7`), which covers Coolify and a proxy on the same host |
 | `SESSION_SECURE_COOKIE`      | on when `APP_URL` is `https://`         | Only send the session cookie over HTTPS. Set `false` if `APP_URL` says `https://` but users reach the app over plain HTTP                                                                                                                                                   |
 | `MAIL_MAILER`                | `log`                                   | `log` writes emails (verification, password reset) to the logs instead of sending them. `smtp` sends them through the server below                                                                                                                                          |
@@ -113,9 +116,9 @@ caches the configuration, routes and views. Then FrankenPHP serves the app on po
 
 Background work runs in the same container, with nothing to configure: next to the server the entrypoint starts the
 Laravel scheduler (`php artisan schedule:work`) and one queue worker (`php artisan queue:work`; the queue is a table in
-the SQLite database). Each is restarted if it exits; the worker also restarts every hour to release memory. Their output
-goes to the container logs. `tini` runs as PID 1, so their child processes are reaped and `docker stop` ends all three
-together (a job cut short by a stop is retried later). The whole container uses about 125 MB of memory at rest.
+the SQLite database, which runs in WAL mode so the three can share it). Each is restarted if it exits; the worker also
+restarts every hour to release memory. Their output goes to the container logs. `tini` runs as PID 1, so their child
+processes are reaped and `docker stop` ends all three together (a job cut short by a stop is retried later). The whole container uses about 125 MB of memory at rest.
 
 ### Plain Docker
 
@@ -530,7 +533,12 @@ docker run --rm -v plainweek-storage:/data -v "$PWD":/backup alpine tar czf /bac
 docker start plainweek
 ```
 
-To restore, put the file back at `/app/storage/database/database.sqlite` (owned by uid 1000) and restart. On Coolify,
+Copying `database.sqlite` alone while the app runs can miss recent writes: in WAL mode they sit in
+`database.sqlite-wal` until SQLite folds them in. Use the online backup above, or stop the container first (a clean
+stop folds them into `database.sqlite`).
+
+To restore, stop the container, put the file back at `/app/storage/database/database.sqlite` (owned by uid 1000),
+delete any `database.sqlite-wal` and `database.sqlite-shm` next to it, and start it again. On Coolify,
 use the service's **Persistent Storage** tab or the same commands on the server.
 
 ## Updating

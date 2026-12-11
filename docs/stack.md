@@ -369,6 +369,8 @@ one database file, no external services (the queue is a table in it). Deploy it 
     | `DB_CONNECTION`                 | `sqlite` (the default)                                                                                                            |
     | `DB_DATABASE`                   | Absolute path of the SQLite file on a persistent volume, for example `/data/database.sqlite` (default `database/database.sqlite`) |
     | `DB_BUSY_TIMEOUT`               | Optional, milliseconds a writer waits for the SQLite lock (default `5000`)                                                        |
+    | `DB_JOURNAL_MODE`               | Optional, SQLite journal mode (default `wal`; `delete` on a network file system)                                                  |
+    | `DB_TRANSACTION_MODE`           | Optional, how transactions begin (default `IMMEDIATE`: they take the write lock up front; PHP 8.4+, ignored before)               |
     | `SESSION_DRIVER`, `CACHE_STORE` | `database` (the defaults; stored in SQLite)                                                                                       |
     | `MAIL_MAILER`                   | `log` (default) without a mail server; set SMTP variables to send verification and password reset emails                          |
     | `TRUSTED_PROXIES`               | The reverse proxy's IPs (or `*`) when it terminates TLS, so URLs use `https`. Sessions are secure when `APP_URL` is `https://`    |
@@ -388,8 +390,10 @@ one database file, no external services (the queue is a table in it). Deploy it 
    `* * * * * cd /path/to/plain-week && php artisan schedule:run >> /dev/null 2>&1`, and keep one
    `php artisan queue:work --max-time=3600` running under a supervisor (systemd, Supervisor) that restarts it when it
    exits. The Docker image runs both itself.
-7. Backups: back up the SQLite file (for example `sqlite3 database.sqlite ".backup backup.sqlite"`) and the
-   `storage/oauth-*.key` files. It holds accounts, synced tasks and agent tokens; guest data only lives in the browser.
+7. Backups: back up the SQLite file with SQLite's online backup (for example
+   `sqlite3 database.sqlite ".backup backup.sqlite"`; a plain copy can miss writes still in `database.sqlite-wal`) and
+   the `storage/oauth-*.key` files. It holds accounts, synced tasks and agent tokens; guest data only lives in the
+   browser.
 
 Email verification never blocks the app, so an instance without mail works (see
 [architecture.md](./architecture.md#routes-and-access)).
