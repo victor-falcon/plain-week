@@ -6,7 +6,11 @@ use App\Models\User;
 use App\Support\AppVersion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Exceptions;
 use Laravel\Mcp\Facades\Mcp;
+use Laravel\Passport\Passport;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\ResourceServer;
 use Tests\Support\Mcp\ServerWithPlannerTool;
 
 uses(RefreshDatabase::class);
@@ -120,6 +124,46 @@ test('a revoked personal token stops working', function () {
     app(AgentAccess::class)->revokePersonalToken($user, $id);
 
     mcp($token, 'tools/list')->assertUnauthorized();
+});
+
+test('a rejected bearer token answers 401 without reporting an error', function (Closure $rejectedToken) {
+    Exceptions::fake();
+
+    mcp($rejectedToken(User::factory()->create()), 'tools/list')
+        ->assertUnauthorized()
+        ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", resource_metadata="'.url('/.well-known/oauth-protected-resource/mcp').'"');
+
+    Exceptions::assertNothingReported();
+})->with([
+    'revoked' => fn (User $user) => tap(personalToken($user), fn () => app(AgentAccess::class)->revokePersonalToken($user, $user->tokens()->sole()->getKey())),
+    // The token's `exp` is checked against the system clock, so the token is issued already expired.
+    'expired' => function (User $user) {
+        Passport::personalAccessTokensExpireIn(Date::now()->subMinute());
+
+        return personalToken($user);
+    },
+]);
+
+test('a token signed with another key is still reported', function () {
+    Exceptions::fake();
+    $token = personalToken(User::factory()->create());
+
+    // As after a restore that lost `storage/oauth-*.key`: the server now verifies with a new key pair.
+    $other = openssl_pkey_get_details(openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]));
+    config(['passport.public_key' => $other['key']]);
+    app()->forgetInstance(ResourceServer::class);
+
+    mcp($token, 'tools/list')->assertUnauthorized();
+
+    Exceptions::assertReported(OAuthServerException::class);
+});
+
+test('OAuth server errors other than a denied token are still reported', function () {
+    Exceptions::fake();
+
+    report(OAuthServerException::serverError('Key mismatch'));
+
+    Exceptions::assertReported(OAuthServerException::class);
 });
 
 test('a session cookie does not authenticate the MCP server', function () {

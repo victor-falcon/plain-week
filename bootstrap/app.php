@@ -20,6 +20,10 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Lcobucci\JWT\Validation\Constraint\SignedWith;
+use Lcobucci\JWT\Validation\ConstraintViolation;
+use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
+use League\OAuth2\Server\Exception\OAuthServerException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -84,6 +88,20 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Passport's token guard reports every bearer token it rejects (expired, revoked, missing) before answering
+        // 401. Agents and apps refresh on that 401, so it is routine traffic, not an error. A token whose signature
+        // doesn't verify is still reported: when every token fails that way, the key pair changed (a restore without
+        // `storage/oauth-*.key`). Other OAuth errors stay reported too.
+        $exceptions->dontReportWhen(function (Throwable $e): bool {
+            if (! $e instanceof OAuthServerException || $e->getErrorType() !== 'access_denied') {
+                return false;
+            }
+
+            $violations = $e->getPrevious() instanceof RequiredConstraintsViolated ? $e->getPrevious()->violations() : [];
+
+            return ! collect($violations)->contains(fn (ConstraintViolation $violation) => $violation->constraint === SignedWith::class);
+        });
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*', 'sync/*', 'stripe/*', 'google-play/*', 'webhooks/*', 'mcp', 'oauth/token', 'oauth/register') || $request->expectsJson(),
         );
