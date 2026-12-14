@@ -104,6 +104,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * An empty string for an account without a password (single sign-on, Google, Apple). The session guard refuses a
+     * "remember me" cookie when this isn't a string, so a null here signed those accounts out once their session
+     * expired. An empty hash never matches a password: hashers and `current_password` reject it.
+     */
+    public function getAuthPassword(): string
+    {
+        return $this->password ?? '';
+    }
+
+    /**
      * @return HasMany<Task, $this>
      */
     public function tasks(): HasMany

@@ -8,11 +8,13 @@ use Firebase\JWT\Key;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Events\TwoFactorAuthenticationChallenged;
+use Tests\Support\Browser;
 
 /*
  * "Continue with Google" and "Continue with Apple" on the web, against fake providers: discovery documents, key sets
@@ -562,4 +564,33 @@ describe('re-authentication', function () {
         $this->actingAs($user)->get(route('profile.edit'))->assertInertia(fn (Assert $page) => $page
             ->where('socialConfirmProviders', ['apple']));
     });
+});
+
+describe('staying signed in', function () {
+    test('the browser is still signed in three days later', function (NativeProvider $provider) {
+        config(['session.driver' => 'database']);
+        $browser = Browser::after($this, socialLogin($provider)->assertRedirect(route('home')));
+
+        $this->travel(3)->days();
+
+        $browser->get(route('profile.edit'))->assertOk();
+        $browser->getJson(route('sync.pull'))->assertOk();
+    })->with([NativeProvider::Google, NativeProvider::Apple]);
+
+    // The root cause of sign-outs after two hours: the guard refused the remember cookie of an account without a
+    // password, so a Google or Apple account was signed out when its session expired.
+    test('the remember cookie signs the browser in again once its session is gone', function (NativeProvider $provider) {
+        config(['session.driver' => 'database']);
+        $browser = Browser::after($this, socialLogin($provider)->assertRedirect(route('home')));
+
+        expect(User::sole()->hasPassword())->toBeFalse()
+            ->and($browser->cookie('remember_web_')?->getExpiresTime())->toBeGreaterThan(now()->addDays(30)->getTimestamp());
+
+        DB::table('sessions')->delete();
+        $this->travel(8)->days();
+
+        $browser->getJson(route('sync.pull'))->assertOk();
+        $browser->get(route('profile.edit'))->assertOk();
+        $this->assertDatabaseHas('sessions', ['user_id' => User::sole()->id]);
+    })->with([NativeProvider::Google, NativeProvider::Apple]);
 });
