@@ -936,6 +936,14 @@ Laravel provides:
 
 - Authentication and account settings through Fortify (login, registration, password reset, email verification, 2FA,
   passkeys) with Inertia pages.
+- Web sessions that last: the session (database driver) expires after `SESSION_LIFETIME` minutes without a request,
+  7 days by default, and every request renews it. Google, Apple and single sign-on always set the "remember me"
+  cookie, like a password login with "Remember me", and it signs the browser in again once the session is gone. A
+  password-less account's `getAuthPassword()` is `''`, not `null`: Laravel's session guard refuses the remember cookie
+  of a user whose password isn't a string, which used to sign those accounts out after the session's two hours.
+  The cookie is signed with the password hash, so setting or changing the password (Settings › Security) gives the
+  current browser a new one; other browsers keep their session. Logging out cycles the remember token, as Laravel
+  does: every browser's remember cookie stops working, and each stays signed in until its own session expires.
 - The sync endpoints above.
 - The HTML shell and built assets. Planner data is never rendered from server props; pages read it from IndexedDB.
 - Optional integrations that work in the background, never on the path of a planner action (see
