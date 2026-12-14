@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Cookie;
 use Tests\TestCase;
 
@@ -18,6 +19,15 @@ final class Browser
     private array $cookies = [];
 
     public function __construct(private readonly TestCase $test)
+    {
+        self::useDatabaseSessions();
+    }
+
+    /**
+     * Sessions in the database, where they expire, instead of the test suite's array driver. Call it before signing in
+     * with the usual test helpers and handing the result to `after()`.
+     */
+    public static function useDatabaseSessions(): void
     {
         config(['session.driver' => 'database']);
     }
@@ -51,22 +61,22 @@ final class Browser
         return $this->send('POST', $uri, $data);
     }
 
-    public function cookie(string $prefix): ?Cookie
+    public function sessionCookie(): Cookie
     {
-        foreach ($this->cookies as $name => $cookie) {
-            if (str_starts_with($name, $prefix)) {
-                return $cookie;
-            }
-        }
+        return $this->cookies[config('session.cookie')] ?? throw new RuntimeException('The browser holds no session cookie.');
+    }
 
-        return null;
+    /** The "remember me" cookie of the web guard (`remember_web_<hash>`). */
+    public function rememberCookie(): Cookie
+    {
+        return $this->cookies[Auth::guard('web')->getRecallerName()] ?? throw new RuntimeException('The browser holds no remember cookie.');
     }
 
     /**
      * @param  array<string, mixed>  $data
      * @param  array<string, string>  $server
      */
-    private function send(string $method, string $uri, array $data = [], array $server = []): TestResponse
+    public function send(string $method, string $uri, array $data = [], array $server = []): TestResponse
     {
         Auth::forgetGuards();
         app('session')->forgetDrivers();

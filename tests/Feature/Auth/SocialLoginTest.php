@@ -1,6 +1,7 @@
 <?php
 
 use App\Auth\Native\NativeProvider;
+use App\Auth\RevokeCredentials;
 use App\Models\SocialAccount;
 use App\Models\User;
 use Firebase\JWT\JWT;
@@ -568,7 +569,7 @@ describe('re-authentication', function () {
 
 describe('staying signed in', function () {
     test('the browser is still signed in three days later', function (NativeProvider $provider) {
-        config(['session.driver' => 'database']);
+        Browser::useDatabaseSessions();
         $browser = Browser::after($this, socialLogin($provider)->assertRedirect(route('home')));
 
         $this->travel(3)->days();
@@ -580,11 +581,11 @@ describe('staying signed in', function () {
     // The root cause of sign-outs after two hours: the guard refused the remember cookie of an account without a
     // password, so a Google or Apple account was signed out when its session expired.
     test('the remember cookie signs the browser in again once its session is gone', function (NativeProvider $provider) {
-        config(['session.driver' => 'database']);
+        Browser::useDatabaseSessions();
         $browser = Browser::after($this, socialLogin($provider)->assertRedirect(route('home')));
 
         expect(User::sole()->hasPassword())->toBeFalse()
-            ->and($browser->cookie('remember_web_')?->getExpiresTime())->toBeGreaterThan(now()->addDays(30)->getTimestamp());
+            ->and($browser->rememberCookie()->getExpiresTime())->toBeGreaterThan(now()->addDays(30)->getTimestamp());
 
         DB::table('sessions')->delete();
         $this->travel(8)->days();
@@ -593,4 +594,38 @@ describe('staying signed in', function () {
         $browser->get(route('profile.edit'))->assertOk();
         $this->assertDatabaseHas('sessions', ['user_id' => User::sole()->id]);
     })->with([NativeProvider::Google, NativeProvider::Apple]);
+
+    test('setting a password keeps the remember cookie working in this browser', function () {
+        Browser::useDatabaseSessions();
+        $browser = Browser::after($this, socialLogin(NativeProvider::Google)->assertRedirect(route('home')));
+
+        // Setting a password needs a recent confirmation, at the provider for a password-less account.
+        $redirect = $browser->get(route('social.redirect', ['provider' => 'google', 'confirm' => 1]))->assertRedirect();
+        parse_str((string) parse_url((string) $redirect->headers->get('Location'), PHP_URL_QUERY), $query);
+        $this->socialNonce = $query['nonce'];
+        $browser->get(route('social.callback', ['provider' => 'google', 'state' => $query['state'], 'code' => 'auth-code']))
+            ->assertSessionHasNoErrors();
+
+        $browser->send('PUT', route('user-password.update'), [
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertSessionHasNoErrors();
+        expect(User::sole()->hasPassword())->toBeTrue();
+
+        DB::table('sessions')->delete();
+        $this->travel(30)->days();
+
+        $browser->getJson(route('sync.pull'))->assertOk();
+    });
+
+    test('revoking the credentials of a password-less account also ends its remember cookie', function () {
+        Browser::useDatabaseSessions();
+        $browser = Browser::after($this, socialLogin(NativeProvider::Google)->assertRedirect(route('home')));
+
+        $user = User::sole();
+        app(RevokeCredentials::class)($user);
+        $user->save();
+
+        $browser->getJson(route('sync.pull'))->assertUnauthorized();
+    });
 });

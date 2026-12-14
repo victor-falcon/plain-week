@@ -11,8 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Signing in with Google, Apple or single sign-on now keeps you signed in.** The "remember me" cookie these logins
   set was refused for accounts without a password, so the browser was signed out as soon as its session expired,
-  after two hours without a request. A web session now also lasts 7 days without using the app (was two hours), and
-  every visit renews it. Self-hosters can change it with `SESSION_LIFETIME` (minutes).
+  after two hours without a request. Browsers already signed in this way stay signed in, with no new sign-in needed.
+  Setting or changing your password no longer voids "remember me" in the browser you do it from.
+- **Web sessions last 7 days.** A browser stays signed in for 7 days without using the app (was two hours), even
+  without "Remember me", and every visit renews it. Self-hosters can change it with `SESSION_LIFETIME` (minutes); if
+  your `.env` still sets `SESSION_LIFETIME=120` (copied from an older `.env.example`), remove it or set `10080`.
 
 ## [0.4.10] - 2026-12-11
 

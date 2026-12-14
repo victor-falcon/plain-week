@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -58,11 +59,18 @@ class SecurityController extends Controller
      */
     public function update(PasswordUpdateRequest $request): RedirectResponse
     {
-        $set = ! $request->user()->hasPassword();
+        $user = $request->user();
+        $set = ! $user->hasPassword();
 
-        $request->user()->update([
+        $user->update([
             'password' => $request->password,
         ]);
+
+        // The "remember me" cookie is signed with the password hash, so the new password voids it: give this browser
+        // one that matches. Other browsers keep their session, then sign in again.
+        if ($request->hasCookie(Auth::getRecallerName())) {
+            Auth::login($user, remember: true);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $set ? __('Password set.') : __('Password updated.')]);
 

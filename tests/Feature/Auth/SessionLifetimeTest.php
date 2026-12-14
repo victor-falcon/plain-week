@@ -12,7 +12,7 @@ use Tests\Support\Browser;
 
 uses(RefreshDatabase::class);
 
-function passwordLogin(Browser $browser, User $user, bool $remember): void
+function signInWithPassword(Browser $browser, User $user, bool $remember): void
 {
     $browser->post(route('login.store'), ['email' => $user->email, 'password' => 'password', 'remember' => $remember ? 'on' : null])
         ->assertRedirect(route('home'));
@@ -21,10 +21,11 @@ function passwordLogin(Browser $browser, User $user, bool $remember): void
 test('the session lasts a week without a request', function () {
     expect(config('session.lifetime'))->toBe(7 * 24 * 60, 'SESSION_LIFETIME (in .env?) overrides the 7-day default');
 
+    $this->freezeTime();
     $browser = new Browser($this);
-    passwordLogin($browser, User::factory()->create(), remember: false);
+    signInWithPassword($browser, User::factory()->create(), remember: false);
 
-    expect($browser->cookie(config('session.cookie'))->getExpiresTime())->toBe(now()->addWeek()->getTimestamp());
+    expect($browser->sessionCookie()->getExpiresTime())->toBe(now()->addWeek()->getTimestamp());
 
     $this->travelTo(now()->addWeek()->subMinute());
     $browser->get(route('profile.edit'))->assertOk();
@@ -32,12 +33,12 @@ test('the session lasts a week without a request', function () {
 
 test('every request renews the session', function () {
     $browser = new Browser($this);
-    passwordLogin($browser, User::factory()->create(), remember: false);
+    signInWithPassword($browser, User::factory()->create(), remember: false);
 
     $lifetime = config()->integer('session.lifetime');
 
     // Three visits, each just before the session would expire: three lifetimes in all.
-    foreach (range(1, 3) as $visit) {
+    for ($visit = 1; $visit <= 3; $visit++) {
         $this->travel($lifetime - 1)->minutes();
         $browser->get(route('profile.edit'))->assertOk();
         $browser->getJson(route('sync.pull'))->assertOk();
@@ -50,7 +51,7 @@ test('every request renews the session', function () {
 
 test('"Remember me" keeps a password login signed in after the session', function () {
     $browser = new Browser($this);
-    passwordLogin($browser, User::factory()->create(), remember: true);
+    signInWithPassword($browser, User::factory()->create(), remember: true);
 
     DB::table('sessions')->delete();
     $this->travel(30)->days();
@@ -68,4 +69,20 @@ test('an account without a password still cannot log in with one', function () {
     $this->post(route('login.store'), ['email' => $user->email, 'password' => ''])
         ->assertSessionHasErrors('password');
     $this->assertGuest();
+});
+
+test('changing the password keeps "Remember me" working in this browser', function () {
+    $browser = new Browser($this);
+    signInWithPassword($browser, User::factory()->create(), remember: true);
+
+    $browser->send('PUT', route('user-password.update'), [
+        'current_password' => 'password',
+        'password' => 'new-password-123',
+        'password_confirmation' => 'new-password-123',
+    ])->assertSessionHasNoErrors();
+
+    DB::table('sessions')->delete();
+    $this->travel(30)->days();
+
+    $browser->get(route('profile.edit'))->assertOk();
 });
