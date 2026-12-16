@@ -496,7 +496,7 @@ export function keyLabel(key: string): string {
         case 'Space':
             return t('planner.keySpace');
         default:
-            return shiftedLabel(key, keyLabel);
+            return withShift(key, keyLabel);
     }
 }
 
@@ -504,7 +504,7 @@ export function keyLabel(key: string): string {
  * "Shift+F10" as "Shift F10" and "Shift+ArrowLeft" as "Shift ←", with
  * "Shift" in the active language and the key printed by `print`.
  */
-function shiftedLabel(key: string, print: (key: string) => string): string {
+function withShift(key: string, print: (key: string) => string): string {
     return key.startsWith('Shift+')
         ? t('planner.keyShift', { key: print(key.slice('Shift+'.length)) })
         : key.replace('+', ' ');
@@ -535,7 +535,7 @@ export function keyName(key: string): string {
         default:
             return /^[A-Z]$/.test(key)
                 ? t('planner.keyShift', { key })
-                : shiftedLabel(key, keyName);
+                : withShift(key, keyName);
     }
 }
 
