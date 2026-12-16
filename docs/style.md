@@ -468,7 +468,7 @@ on its row, which shows the hint). Hints sit only where a key helps:
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Task row (hover, or the cursor's)  | `⏎` at the row's end, before the check; it grows in (`max-w-0` → `max-w-8`, fading in) so it takes no room until shown and never covers the text pill |
 | Empty row (hover, or the cursor's) | `⏎` at the row's end, absolutely positioned over the empty input; gone while typing (`a` and `i` also start typing, but the hint shows Enter)         |
-| Header tooltips                    | "Current week `t`", "Previous week `H` `←`", "Next week `L` `→`" (the mirrored keys in RTL)                                                           |
+| Header tooltips                    | "Current week `t`", "Previous week `H` `Shift ←`", "Next week `L` `Shift →`" (the mirrored keys in RTL)                                               |
 | Task menu, More menu               | Each item's key in a `ContextMenuShortcut` / `DropdownMenuShortcut`, before its icon (the empty slot keeps the icon at the end on touch screens)      |
 | Task dialog toolbar tooltips       | "Date `d`", "Time `t`", "Delete `Del`", "Repeat `r`", "Color `c`", "More `m`"                                                                         |
 | Account menu                       | `?` next to "Keyboard shortcuts" (the menu item and the `?` key are the ways into the dialog)                                                         |

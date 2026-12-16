@@ -90,16 +90,45 @@ describe('usePlannerShortcuts', () => {
         expect(handlers['general.help']).toHaveBeenCalledOnce();
     });
 
+    it('moves a day with the arrows and a week with Shift and the arrows', () => {
+        const handlers = setup();
+
+        press('ArrowLeft');
+        press('ArrowRight');
+        press('ArrowLeft', { shiftKey: true });
+        press('ArrowRight', { shiftKey: true });
+
+        expect(handlers['cursor.previousDay']).toHaveBeenCalledOnce();
+        expect(handlers['cursor.nextDay']).toHaveBeenCalledOnce();
+        expect(handlers['week.previous']).toHaveBeenCalledOnce();
+        expect(handlers['week.next']).toHaveBeenCalledOnce();
+    });
+
     it('mirrors left and right in RTL', () => {
         const handlers = setup();
         document.documentElement.dir = 'rtl';
 
         press('h');
         press('ArrowLeft');
+        press('H', { shiftKey: true });
+        press('ArrowLeft', { shiftKey: true });
 
-        expect(handlers['cursor.nextDay']).toHaveBeenCalledOnce();
-        expect(handlers['week.next']).toHaveBeenCalledOnce();
+        expect(handlers['cursor.nextDay']).toHaveBeenCalledTimes(2);
+        expect(handlers['week.next']).toHaveBeenCalledTimes(2);
         expect(handlers['cursor.previousDay']).not.toHaveBeenCalled();
+        expect(handlers['week.previous']).not.toHaveBeenCalled();
+    });
+
+    it('leaves the arrows alone while typing in a field', () => {
+        const handlers = setup();
+        const input = document.createElement('input');
+        document.body.append(input);
+
+        press('ArrowLeft', {}, input);
+        press('ArrowRight', { shiftKey: true }, input);
+
+        expect(handlers['cursor.previousDay']).not.toHaveBeenCalled();
+        expect(handlers['week.next']).not.toHaveBeenCalled();
     });
 
     it('does nothing while typing in a field', () => {
@@ -139,9 +168,11 @@ describe('usePlannerShortcuts', () => {
         const handlers = setup();
 
         press('j', { repeat: true });
-        const held = press('ArrowRight', { repeat: true });
+        press('ArrowRight', { repeat: true });
+        const held = press('ArrowRight', { shiftKey: true, repeat: true });
 
         expect(handlers['cursor.down']).toHaveBeenCalledOnce();
+        expect(handlers['cursor.nextDay']).toHaveBeenCalledOnce();
         expect(handlers['week.next']).not.toHaveBeenCalled();
         expect(held.defaultPrevented).toBe(true);
     });

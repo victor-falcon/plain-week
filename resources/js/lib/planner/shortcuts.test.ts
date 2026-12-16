@@ -79,6 +79,14 @@ describe('keyLabel', () => {
         expect(keyName('Enter')).toBe('Enter');
     });
 
+    it("prints Shift with a named key using that key's own label", () => {
+        expect(keyLabel('Shift+ArrowLeft')).toBe('Shift ←');
+        expect(keyLabel('Shift+ArrowRight')).toBe('Shift →');
+        expect(keyName('Shift+ArrowLeft')).toBe('Shift Left arrow');
+        expect(keyLabel('Shift+F10')).toBe('Shift F10');
+        expect(keyName('Shift+F10')).toBe('Shift F10');
+    });
+
     it('opens a task with Enter only', () => {
         expect(keysFor('task.open')).toEqual([['Enter']]);
     });
@@ -94,6 +102,9 @@ describe('keyToken', () => {
     it('names Space and Shift with a named key', () => {
         expect(keyToken({ key: ' ', shiftKey: false })).toBe('Space');
         expect(keyToken({ key: 'F10', shiftKey: true })).toBe('Shift+F10');
+        expect(keyToken({ key: 'ArrowLeft', shiftKey: true })).toBe(
+            'Shift+ArrowLeft',
+        );
         expect(keyToken({ key: 'ArrowDown', shiftKey: false })).toBe(
             'ArrowDown',
         );
@@ -183,9 +194,13 @@ describe('RTL mirroring', () => {
     });
 
     it('lists the keys that run an action in the current direction', () => {
-        expect(keysFor('cursor.nextDay')).toEqual([['l']]);
-        expect(keysFor('cursor.nextDay', true)).toEqual([['h']]);
-        expect(keysFor('week.next', true)).toEqual([['H'], ['ArrowLeft']]);
+        expect(keysFor('cursor.nextDay')).toEqual([['l'], ['ArrowRight']]);
+        expect(keysFor('cursor.nextDay', true)).toEqual([['h'], ['ArrowLeft']]);
+        expect(keysFor('week.next')).toEqual([['L'], ['Shift+ArrowRight']]);
+        expect(keysFor('week.next', true)).toEqual([
+            ['H'],
+            ['Shift+ArrowLeft'],
+        ]);
         expect(keysFor('task.delete', true)).toEqual([
             ['d', 'd'],
             ['Delete'],

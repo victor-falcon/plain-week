@@ -3,7 +3,8 @@
  * handlers (`hooks/use-planner-shortcuts.ts` on the planner,
  * `hooks/use-task-dialog-shortcuts.ts` in the task dialog), the shortcuts
  * dialog (`?`) and the key hints (`ShortcutHint`). Keys are case-sensitive `KeyboardEvent.key` values ("G" is Shift+G),
- * with "Space" for the space bar and "Shift+F10" for Shift plus a named key.
+ * with "Space" for the space bar and "Shift+F10" / "Shift+ArrowLeft" for
+ * Shift plus a named key.
  * A binding of several keys is a sequence ("g g"), typed within
  * `SEQUENCE_TIMEOUT_MS`.
  */
@@ -89,7 +90,7 @@ export type ShortcutDefinition = {
     group: ShortcutGroup;
     /**
      * In right-to-left layouts these keys run this other action: "h" and "←"
-     * point left, which is the next day there.
+     * point left, which is the next day there (and "H", Shift+← the next week).
      */
     mirror?: ShortcutId;
     /** Holding the key repeats it (cursor motions). Off for everything else. */
@@ -99,7 +100,7 @@ export type ShortcutDefinition = {
 export const SHORTCUTS: ShortcutDefinition[] = [
     {
         id: 'cursor.previousDay',
-        keys: [['h']],
+        keys: [['h'], ['ArrowLeft']],
         get label() {
             return t('planner.shortcutCursorPreviousDay');
         },
@@ -109,7 +110,7 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     },
     {
         id: 'cursor.nextDay',
-        keys: [['l']],
+        keys: [['l'], ['ArrowRight']],
         get label() {
             return t('planner.shortcutCursorNextDay');
         },
@@ -258,7 +259,7 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     },
     {
         id: 'week.previous',
-        keys: [['H'], ['ArrowLeft']],
+        keys: [['H'], ['Shift+ArrowLeft']],
         get label() {
             return t('planner.shortcutWeekPrevious');
         },
@@ -267,7 +268,7 @@ export const SHORTCUTS: ShortcutDefinition[] = [
     },
     {
         id: 'week.next',
-        keys: [['L'], ['ArrowRight']],
+        keys: [['L'], ['Shift+ArrowRight']],
         get label() {
             return t('planner.shortcutWeekNext');
         },
@@ -471,7 +472,7 @@ export function keysFor(id: ShortcutId, rtl = false): KeySequence[] {
     return source.keys;
 }
 
-/** How a key is printed in the dialog ("←", "⏎", "Space", "Shift F10"). */
+/** How a key is printed in the dialog ("←", "⏎", "Space", "Shift ←"). */
 export function keyLabel(key: string): string {
     switch (key) {
         case 'ArrowLeft':
@@ -495,18 +496,24 @@ export function keyLabel(key: string): string {
         case 'Space':
             return t('planner.keySpace');
         default:
-            return shiftedLabel(key);
+            return shiftedLabel(key, keyLabel);
     }
 }
 
-/** "Shift+F10" as "Shift F10", with "Shift" in the active language. */
-function shiftedLabel(key: string): string {
+/**
+ * "Shift+F10" as "Shift F10" and "Shift+ArrowLeft" as "Shift ←", with
+ * "Shift" in the active language and the key printed by `print`.
+ */
+function shiftedLabel(key: string, print: (key: string) => string): string {
     return key.startsWith('Shift+')
-        ? t('planner.keyShift', { key: key.slice('Shift+'.length) })
+        ? t('planner.keyShift', { key: print(key.slice('Shift+'.length)) })
         : key.replace('+', ' ');
 }
 
-/** Accessible name of a key ("Left arrow", "Shift G"), for screen readers. */
+/**
+ * Accessible name of a key ("Left arrow", "Shift G", "Shift Left arrow"),
+ * for screen readers.
+ */
 export function keyName(key: string): string {
     switch (key) {
         case 'ArrowLeft':
@@ -528,7 +535,7 @@ export function keyName(key: string): string {
         default:
             return /^[A-Z]$/.test(key)
                 ? t('planner.keyShift', { key })
-                : shiftedLabel(key);
+                : shiftedLabel(key, keyName);
     }
 }
 
