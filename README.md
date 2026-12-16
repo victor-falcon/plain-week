@@ -64,7 +64,8 @@
   another week. Mouse, touch and keyboard.
 - 🖱️ **Right click for the rest.** A context menu to color, duplicate, delete or move a task to tomorrow, next week or
   Someday, with undo.
-- ⌨️ **Keyboard shortcuts.** ← / → to change weeks, T to jump back to today.
+- ⌨️ **Keyboard shortcuts.** h / j / k / l or the arrow keys to move, H / L or Shift ← / → to change weeks, T to jump
+  back to today.
 - 📴 **Offline-first and installable.** Data lives in IndexedDB; the app loads and works without a connection and installs
   as an app (PWA).
 - 🔄 **Optional account and sync.** Start as a guest, fully local. Create an account on your own server, or on

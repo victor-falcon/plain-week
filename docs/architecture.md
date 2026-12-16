@@ -638,7 +638,8 @@ measurements in [style.md](./style.md#planner-layout)). It follows the offline-f
       asynchronously after the first render, so this one write is an Inertia client visit (`router.replace`, no
       request), which goes through Inertia's history queue and keeps its page URL canonical.
     - Every week change after that uses `history.replaceState` directly (keeping Inertia's history state), never a
-      server visit; held arrow keys do not repeat and rate-limit errors are ignored.
+      server visit; held week keys (`H` / `L` / `Shift+←` / `Shift+→`) do not repeat and rate-limit errors are
+      ignored.
 - Task links: `/?task=<id>` (a task id or an occurrence id `${seriesId}:${YYYY-MM-DD}`) opens the planner on that
   task's week (Someday: the current week) with its dialog open. Push notifications and calendar events link here;
   for a recurring task they link to the occurrence id (a series id opens the series' first date).
@@ -798,16 +799,17 @@ writes the local database (`moveTask`); sync follows in the background.
   never complete a sequence. Enter and Space act on the cursor only when focus is on the page, a task's text button
   or a new-task row stop, so other buttons keep them. A shortcut with nothing to act on (Space without a cursor)
   leaves the key's default alone.
-- Keys that point left or right are mirrored in RTL: `h` / `←` / `H` go to the next day or week there. `<` / `>` move a
-  task to the previous / next day in either direction.
+- Keys that point left or right are mirrored in RTL: `h` / `←` / `H` / `Shift+←` go to the next day or week there.
+  `<` / `>` move a task to the previous / next day in either direction.
 - The cursor is one task, or one list's new-task row (the last stop of each list). Lists are in visual order: Monday to
   Sunday, then Someday, the reading order of the desktop grid too (Monday to Friday, then Saturday, Sunday and Someday
   in the row below): `l` from Friday goes on to Saturday and from Sunday to Someday. It is stored as list, task id and
   row index: it follows its task when the task moves (an occurrence moved becomes an exception with a new id, taken from
-  the move's result), and lands on the same row of its list when the task is gone. `h` / `l` go back to the row the
-  cursor was last on in the list they enter (remembered per list until the week changes), or else the same row. `H` /
-  `L` / `←` / `→` carry it to the same weekday and row; `t` puts it on today. The first motion with no cursor starts on
-  today's first task (the first list in another week), or on the focused row when Tab got there first.
+  the move's result), and lands on the same row of its list when the task is gone. `h` / `l` (or `←` / `→`) go back to
+  the row the cursor was last on in the list they enter (remembered per list until the week changes), or else the same
+  row. `H` / `L` (or `Shift+←` / `Shift+→`) carry it to the same weekday and row; `t` puts it on today. The first motion
+  with no cursor starts on today's first task (the first list in another week), or on the focused row when Tab got
+  there first.
 - Focus is real and roving: the cursor's task text button, or the new-task row itself (`tabIndex=-1`, not its input,
   so keys there are still shortcuts; Enter, `a` or `i` focus the input and Esc in it comes back), takes focus when the
   cursor moves by key, so screen readers announce it (the new-task row is a group named "New task for Mon 12 Oct.

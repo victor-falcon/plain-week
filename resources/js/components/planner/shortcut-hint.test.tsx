@@ -57,7 +57,7 @@ describe('ShortcutHint', () => {
             [...container.querySelectorAll('kbd')].map(
                 (kbd) => kbd.textContent,
             ),
-        ).toEqual(['H', '←']);
+        ).toEqual(['H', 'Shift ←']);
     });
 
     it('shows the keys that run the action in RTL', () => {
