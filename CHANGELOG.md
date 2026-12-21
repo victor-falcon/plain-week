@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-21
+
 ### Changed
 
 - **"Plain Week on your phone" offers the native apps.** The install card now leads with the App Store button (Google
@@ -764,7 +766,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.13...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.14...HEAD
+[0.4.14]: https://github.com/victor-falcon/plain-week/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/victor-falcon/plain-week/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/victor-falcon/plain-week/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/victor-falcon/plain-week/compare/v0.4.10...v0.4.11
