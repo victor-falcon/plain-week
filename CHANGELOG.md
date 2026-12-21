@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **"Plain Week on your phone" offers the native apps.** The install card now leads with the App Store button (Google
+  Play shown as coming soon) and keeps the browser install (QR code and steps) below as the alternative. On a
+  self-hosted instance it tells you to choose your own server in the app and enter this instance's address.
+
 ## [0.4.13] - 2026-12-21
 
 ### Added

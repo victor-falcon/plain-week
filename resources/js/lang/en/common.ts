@@ -8,4 +8,8 @@ export const common = {
     'common.back': 'Back',
     /** Joins short items in a sentence: "Mon, Wed". */
     'common.listSeparator': ', ',
+    /** Small line above "App Store" on the App Store button. */
+    'common.appStoreLine': 'Download on the',
+    /** Small line above "Google Play" while the Android app is not published: becomes a link once it is. */
+    'common.googlePlayLine': 'Coming soon to',
 } as const;

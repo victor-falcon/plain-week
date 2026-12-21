@@ -12,10 +12,6 @@ export const landing = {
     'landing.appsTitle': 'Also on your phone',
     'landing.appsDescription':
         'The iPhone app is out, synced with the web. Android is coming soon.',
-    /** Small line above "App Store" on the App Store button. */
-    'landing.appStoreLine': 'Download on the',
-    /** Small line above "Google Play" while the Android app is not published: becomes a link once it is. */
-    'landing.googlePlayLine': 'Coming soon to',
     'landing.whyItWorks': 'Why it works',
     'landing.reasonWeekTitle': 'One week, one screen',
     'landing.reasonWeekText':
