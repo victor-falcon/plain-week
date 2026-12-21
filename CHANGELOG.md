@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **The landing card shows the mobile apps.** A new "Also on your phone" block links to the iOS app on the App Store
+  and shows Google Play as coming soon while the Android app is in review.
+
 ## [0.4.12] - 2026-12-16
 
 ### Changed

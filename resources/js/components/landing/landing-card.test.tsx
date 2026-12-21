@@ -296,3 +296,22 @@ describe('LandingCard AI agents', () => {
         ).toBeNull();
     });
 });
+
+describe('LandingCard mobile apps', () => {
+    it('links to the App Store and shows Google Play as coming soon', () => {
+        render(<LandingCard />);
+
+        const appStore = screen.getByRole('link', {
+            name: 'Download on the App Store',
+        });
+        expect(appStore.getAttribute('href')).toBe(
+            'https://apps.apple.com/app/id6841374677',
+        );
+        expect(appStore.getAttribute('target')).toBe('_blank');
+
+        const googlePlay = screen.getByRole('button', {
+            name: 'Coming soon to Google Play',
+        });
+        expect((googlePlay as HTMLButtonElement).disabled).toBe(true);
+    });
+});
