@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-21
+
 ### Added
 
 - **The landing card shows the mobile apps.** A new "Also on your phone" block links to the iOS app on the App Store
@@ -756,7 +758,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.12...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.13...HEAD
+[0.4.13]: https://github.com/victor-falcon/plain-week/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/victor-falcon/plain-week/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/victor-falcon/plain-week/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/victor-falcon/plain-week/compare/v0.4.9...v0.4.10
