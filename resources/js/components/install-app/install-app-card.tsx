@@ -33,7 +33,7 @@ function QrCode({ value }: { value: string }) {
             role="img"
             aria-label={t('pwa.qrLabel', { value })}
             shapeRendering="crispEdges"
-            className="size-28 shrink-0 rounded-xl bg-white ring-1 ring-border"
+            className="size-24 shrink-0 rounded-xl bg-white ring-1 ring-border"
             data-test="install-app-qr"
         >
             <path d={path} fill="#000" />
@@ -43,9 +43,9 @@ function QrCode({ value }: { value: string }) {
 
 function Steps({ title, steps }: { title: string; steps: ReactNode[] }) {
     return (
-        <section className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-border p-3.5">
-            <h4 className="font-semibold">{title}</h4>
-            <ol className="flex flex-col gap-1.5 text-sm leading-normal text-muted-foreground">
+        <section className="flex flex-col gap-1.5">
+            <h4 className="text-sm font-semibold">{title}</h4>
+            <ol className="flex flex-col gap-1 text-[0.8125rem] leading-normal text-muted-foreground">
                 {steps.map((step, index) => (
                     <li key={index} className="flex gap-2.5">
                         <span
@@ -127,13 +127,20 @@ export function InstallAppCard() {
             </div>
 
             <section className="flex flex-col gap-3">
-                <h3 className="font-semibold">{t('pwa.fromBrowser')}</h3>
-
                 <div className="flex items-center gap-4">
                     <QrCode value={url} />
-                    <p className="text-sm leading-normal text-muted-foreground">
-                        {tRich('pwa.scanCode', { host: hostText }, { host })}
-                    </p>
+                    <div className="flex flex-col gap-1">
+                        <h3 className="font-semibold">
+                            {t('pwa.fromBrowser')}
+                        </h3>
+                        <p className="text-sm leading-normal text-muted-foreground">
+                            {tRich(
+                                'pwa.scanCode',
+                                { host: hostText },
+                                { host },
+                            )}
+                        </p>
+                    </div>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">

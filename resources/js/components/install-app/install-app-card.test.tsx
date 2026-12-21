@@ -83,7 +83,7 @@ describe('InstallAppCard', () => {
         render(<InstallAppCard />);
 
         expect(selfHostedHint()?.textContent).toBe(
-            `At sign-in in the app, choose your own server and enter ${window.location.host}.`,
+            `In the app, choose your own server and enter ${window.location.host}.`,
         );
     });
 });

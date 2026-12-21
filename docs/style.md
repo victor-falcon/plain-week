@@ -303,16 +303,16 @@ opens by itself on that device; the menu item always opens it. The open state is
 `installAppStore` in `lib/install-app.ts`, rendered by `InstallAppDialog` in `PlannerLayout`. It is a default 480px
 `FloatingCard` titled "Plain Week on your phone":
 
-| Part        | Content and style                                                                                                                                                                                                    |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Description | "Get the app for your phone, or install it from the browser.", then "Log in on your phone to see the same week." (signed in) or "Without an account, your phone keeps its own planner." (guest)                      |
-| Apps        | The landing card's store buttons (`StoreButtons`, `data-test` `install-app-app-store` / `install-app-google-play`): App Store (new tab) and Google Play as coming soon                                               |
-| Own server  | Self-hosted only (`saas.enabled` false): "At sign-in in the app, choose your own server and enter **host**." (`data-test="install-app-self-hosted"`), since the apps connect to plainweek.eu by default              |
-| Browser     | A section titled "Or install it from the browser" (`h3`, `font-semibold`, the step boxes' titles are `h4`), with the QR code and the steps                                                                           |
-| QR code     | `window.location.origin + '/'`, encoded with `uqr` (ECC M) and drawn as one SVG path with a 4-module quiet zone: 112px, black on a white `rounded-xl` tile with `ring-border` in both themes, so cameras can read it |
-| Address     | "Scan the code with your phone's camera, or open **host** in its browser." (the host in `font-semibold text-foreground`, `break-all`)                                                                                |
-| Steps       | Two compact boxes (`rounded-2xl border-[1.5px]`, 14px padding, side by side from `sm`): iPhone (Safari, Share, Add to Home Screen, Add) and Android (Chrome, ⋮ menu, Install app, Install) with numbered dots        |
-| Action      | "Got it" (`bg-foreground` 48px pill, focused on open) closes it                                                                                                                                                      |
+| Part        | Content and style                                                                                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Description | "Get the app for your phone, or install it from the browser.", then "Log in on your phone to see the same week." (signed in) or "Without an account, your phone keeps its own planner." (guest)                     |
+| Apps        | The landing card's store buttons (`StoreButtons`, `data-test` `install-app-app-store` / `install-app-google-play`): App Store (new tab) and Google Play as coming soon                                              |
+| Own server  | Self-hosted only (`saas.enabled` false): "In the app, choose your own server and enter **host**." (`data-test="install-app-self-hosted"`), since the apps connect to plainweek.eu by default                        |
+| Browser     | A section: the QR code with "Or install it from the browser" (`h3`, `font-semibold`) and the address next to it, then the steps                                                                                     |
+| QR code     | `window.location.origin + '/'`, encoded with `uqr` (ECC M) and drawn as one SVG path with a 4-module quiet zone: 96px, black on a white `rounded-xl` tile with `ring-border` in both themes, so cameras can read it |
+| Address     | "Scan the code with your phone's camera, or open **host** in its browser." (the host in `font-semibold text-foreground`, `break-all`)                                                                               |
+| Steps       | Two compact columns (an `h4` title, 13px text; side by side from `sm`): iPhone (Safari, Share, Add to Home Screen, Add) and Android (Chrome, ⋮ menu, Install app, Install) with numbered dots                       |
+| Action      | "Got it" (`bg-foreground` 48px pill, focused on open) closes it                                                                                                                                                     |
 
 ### MCP announcement card
 

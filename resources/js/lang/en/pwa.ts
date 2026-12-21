@@ -12,7 +12,7 @@ export const pwa = {
         'Get the app for your phone, or install it from the browser. Without an account, your phone keeps its own planner.',
     /** Under the store buttons on a self-hosted instance: the apps connect to plainweek.eu unless told otherwise. */
     'pwa.selfHostedServer':
-        'At sign-in in the app, choose your own server and enter <host>{host}</host>.',
+        'In the app, choose your own server and enter <host>{host}</host>.',
     'pwa.fromBrowser': 'Or install it from the browser',
     'pwa.qrLabel': 'QR code for {value}',
     'pwa.scanCode':
