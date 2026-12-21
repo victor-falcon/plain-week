@@ -14,12 +14,13 @@ import {
     AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
+import { AppleLogo } from '@/components/auth/social-login-buttons';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { usePlanPrices } from '@/hooks/use-plan-prices';
 import { landingStore, rememberChosenPlan } from '@/lib/landing';
 import type { LandingPlan } from '@/lib/landing';
-import { REPOSITORY_URL } from '@/lib/project';
+import { APP_STORE_URL, REPOSITORY_URL } from '@/lib/project';
 import { cn } from '@/lib/utils';
 import { login, register } from '@/routes';
 import { privacy, terms } from '@/routes/legal';
@@ -81,6 +82,8 @@ function questions() {
 
 const pill = 'h-12 rounded-full text-base font-semibold';
 const solidPill = 'bg-foreground text-background hover:bg-foreground/90';
+/** The store buttons: rectangular like the stores' own badges, not pills. */
+const storeButton = 'h-14 justify-start gap-2.5 rounded-xl px-4';
 const outlinePill =
     'border-2 border-foreground bg-background text-foreground hover:bg-muted dark:bg-background';
 
@@ -134,6 +137,73 @@ function ProductShots() {
             {shot('mobile', 'light', phone)}
             {shot('mobile', 'dark', phone)}
         </figure>
+    );
+}
+
+function GooglePlayLogo() {
+    return (
+        <svg viewBox="0 0 24 24" aria-hidden className="size-6 shrink-0">
+            <path
+                fill="currentColor"
+                d="M3.6 2.3c-.2.2-.3.6-.3 1v17.4c0 .4.1.8.3 1l.1.1 9.7-9.7v-.2L3.7 2.2l-.1.1Zm12.9 13-3.2-3.2v-.2l3.2-3.2.1.1 3.8 2.2c1.1.6 1.1 1.6 0 2.2l-3.8 2.2-.1-.1Zm-.1.1L13.1 12l-9.5 9.7c.4.4 1 .4 1.6.1l11.2-6.4Zm0-6.8L5.2 2.2c-.6-.4-1.2-.3-1.6.1l9.5 9.7 3.3-3.4Z"
+            />
+        </svg>
+    );
+}
+
+/** A store button's two lines: a small one above the store's name. */
+function StoreLabel({ line, store }: { line: string; store: string }) {
+    return (
+        <span className="flex flex-col items-start leading-tight">
+            <span className="text-[0.6875rem] font-medium">{line}</span>
+            <span className="text-base font-semibold">{store}</span>
+        </span>
+    );
+}
+
+/**
+ * The native apps: the App Store link, and Google Play shown as coming soon
+ * while the Android app is in review.
+ */
+function MobileApps() {
+    return (
+        <section className="flex flex-col gap-4 pt-2" data-test="landing-apps">
+            <div className="flex flex-col gap-2">
+                <SectionTitle>{t('landing.appsTitle')}</SectionTitle>
+                <p className="text-sm text-muted-foreground">
+                    {t('landing.appsDescription')}
+                </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+                <Button asChild className={cn(storeButton, solidPill)}>
+                    <a
+                        href={APP_STORE_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        data-test="landing-app-store"
+                    >
+                        <AppleLogo className="-mt-0.5 size-6 shrink-0" />
+                        <StoreLabel
+                            line={t('landing.appStoreLine')}
+                            store="App Store"
+                        />
+                    </a>
+                </Button>
+                <Button
+                    type="button"
+                    variant="outline"
+                    disabled
+                    className={cn(storeButton, 'disabled:opacity-70')}
+                    data-test="landing-google-play"
+                >
+                    <GooglePlayLogo />
+                    <StoreLabel
+                        line={t('landing.googlePlayLine')}
+                        store="Google Play"
+                    />
+                </Button>
+            </div>
+        </section>
     );
 }
 
@@ -586,6 +656,7 @@ export function LandingCard() {
             <ProductShots />
             {mcp && <AgentBlock />}
             <WhyItWorks />
+            <MobileApps />
             <Pricing offers={offers} />
             <SelfHosting />
             <Questions mcp={mcp} />

@@ -108,11 +108,15 @@ function GoogleLogo() {
 }
 
 /** The Apple logo, in the button's text colour. */
-function AppleLogo() {
+export function AppleLogo({
+    className = '-mt-0.5 size-[18px] shrink-0',
+}: {
+    className?: string;
+}) {
     return (
         <svg
             viewBox="0 0 814 1000"
-            className="-mt-0.5 size-[18px] shrink-0"
+            className={className}
             fill="currentColor"
             aria-hidden
         >
