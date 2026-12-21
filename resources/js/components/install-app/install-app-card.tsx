@@ -4,6 +4,7 @@ import { useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { encode } from 'uqr';
 import { FloatingCard } from '@/components/floating-card';
+import { StoreButtons } from '@/components/store-buttons';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { tRich } from '@/lib/i18n/rich';
@@ -32,7 +33,7 @@ function QrCode({ value }: { value: string }) {
             role="img"
             aria-label={t('pwa.qrLabel', { value })}
             shapeRendering="crispEdges"
-            className="size-36 shrink-0 rounded-xl bg-white ring-1 ring-border"
+            className="size-28 shrink-0 rounded-xl bg-white ring-1 ring-border"
             data-test="install-app-qr"
         >
             <path d={path} fill="#000" />
@@ -42,9 +43,9 @@ function QrCode({ value }: { value: string }) {
 
 function Steps({ title, steps }: { title: string; steps: ReactNode[] }) {
     return (
-        <section className="flex flex-col gap-2.5 rounded-2xl border-[1.5px] border-border p-4">
+        <section className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-border p-3.5">
             <h3 className="font-semibold">{title}</h3>
-            <ol className="flex flex-col gap-2 text-sm leading-normal text-muted-foreground">
+            <ol className="flex flex-col gap-1.5 text-sm leading-normal text-muted-foreground">
                 {steps.map((step, index) => (
                     <li key={index} className="flex gap-2.5">
                         <span
@@ -75,14 +76,22 @@ function StepIcon({ children }: { children: ReactNode }) {
     );
 }
 
+/** The planner's host, emphasized inside a sentence. */
+const hostText = (text: ReactNode) => (
+    <span className="font-semibold break-all text-foreground">{text}</span>
+);
+
 /**
- * How to install Plain Week on a phone (the PWA): a QR code with this
- * instance's address and the steps for iPhone (Safari) and Android (Chrome).
+ * How to get Plain Week on a phone: the native apps first (store buttons, and
+ * on a self-hosted instance how to point them at this server), then the PWA as
+ * the alternative: a QR code with this instance's address and the steps for
+ * iPhone (Safari) and Android (Chrome).
  * Opened from "Install mobile app" in the account menu, and once by itself on a
  * desktop's first visit (`installAppStore`).
  */
 export function InstallAppCard() {
-    const signedIn = Boolean(usePage().props.auth?.user);
+    const { auth, saas } = usePage().props;
+    const signedIn = Boolean(auth?.user);
     const doneButton = useRef<HTMLButtonElement>(null);
     const url = `${window.location.origin}/`;
     const host = window.location.host;
@@ -101,20 +110,28 @@ export function InstallAppCard() {
                 doneButton.current?.focus();
             }}
         >
+            <div className="flex flex-col gap-3">
+                <StoreButtons testPrefix="install-app" />
+                {!saas.enabled && (
+                    <p
+                        className="text-sm leading-normal text-muted-foreground"
+                        data-test="install-app-self-hosted"
+                    >
+                        {tRich(
+                            'pwa.selfHostedServer',
+                            { host: hostText },
+                            { host },
+                        )}
+                    </p>
+                )}
+            </div>
+
+            <h3 className="-mb-1 font-semibold">{t('pwa.fromBrowser')}</h3>
+
             <div className="flex items-center gap-4">
                 <QrCode value={url} />
                 <p className="text-sm leading-normal text-muted-foreground">
-                    {tRich(
-                        'pwa.scanCode',
-                        {
-                            host: (text) => (
-                                <span className="font-semibold break-all text-foreground">
-                                    {text}
-                                </span>
-                            ),
-                        },
-                        { host },
-                    )}
+                    {tRich('pwa.scanCode', { host: hostText }, { host })}
                 </p>
             </div>
 

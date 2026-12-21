@@ -7,9 +7,13 @@ export const pwa = {
     'pwa.installMobileApp': 'Install mobile app',
     'pwa.installTitle': 'Plain Week on your phone',
     'pwa.installDescriptionSignedIn':
-        'Install it as an app: it opens from your home screen and works offline. Log in there to see the same week.',
+        'Get the app, or install it from the browser: either way it works offline. Log in there to see the same week.',
     'pwa.installDescriptionGuest':
-        'Install it as an app: it opens from your home screen and works offline. Without an account, your phone keeps its own planner.',
+        'Get the app, or install it from the browser: either way it works offline. Without an account, your phone keeps its own planner.',
+    /** Under the store buttons on a self-hosted instance: the apps connect to plainweek.eu unless told otherwise. */
+    'pwa.selfHostedServer':
+        'At sign-in in the app, choose your own server and enter <host>{host}</host>.',
+    'pwa.fromBrowser': 'Or install it from the browser',
     'pwa.qrLabel': 'QR code for {value}',
     'pwa.scanCode':
         "Scan the code with your phone's camera, or open <host>{host}</host> in its browser.",
