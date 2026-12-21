@@ -44,7 +44,7 @@ function QrCode({ value }: { value: string }) {
 function Steps({ title, steps }: { title: string; steps: ReactNode[] }) {
     return (
         <section className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-border p-3.5">
-            <h3 className="font-semibold">{title}</h3>
+            <h4 className="font-semibold">{title}</h4>
             <ol className="flex flex-col gap-1.5 text-sm leading-normal text-muted-foreground">
                 {steps.map((step, index) => (
                     <li key={index} className="flex gap-2.5">
@@ -126,52 +126,54 @@ export function InstallAppCard() {
                 )}
             </div>
 
-            <h3 className="-mb-1 font-semibold">{t('pwa.fromBrowser')}</h3>
+            <section className="flex flex-col gap-3">
+                <h3 className="font-semibold">{t('pwa.fromBrowser')}</h3>
 
-            <div className="flex items-center gap-4">
-                <QrCode value={url} />
-                <p className="text-sm leading-normal text-muted-foreground">
-                    {tRich('pwa.scanCode', { host: hostText }, { host })}
-                </p>
-            </div>
+                <div className="flex items-center gap-4">
+                    <QrCode value={url} />
+                    <p className="text-sm leading-normal text-muted-foreground">
+                        {tRich('pwa.scanCode', { host: hostText }, { host })}
+                    </p>
+                </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-                <Steps
-                    title={t('pwa.iphone')}
-                    steps={[
-                        t('pwa.iphoneOpenSafari'),
-                        tRich('pwa.iphoneShare', {
-                            shareIcon: () => (
-                                <StepIcon>
-                                    <Share aria-hidden />
-                                </StepIcon>
-                            ),
-                        }),
-                        tRich('pwa.iphoneAddToHome', {
-                            action: strong,
-                            addIcon: () => (
-                                <StepIcon>
-                                    <SquarePlus aria-hidden />
-                                </StepIcon>
-                            ),
-                        }),
-                    ]}
-                />
-                <Steps
-                    title={t('pwa.android')}
-                    steps={[
-                        t('pwa.androidOpenChrome'),
-                        tRich('pwa.androidMenu', {
-                            menuIcon: () => (
-                                <StepIcon>
-                                    <EllipsisVertical aria-hidden />
-                                </StepIcon>
-                            ),
-                        }),
-                        tRich('pwa.androidInstall', { action: strong }),
-                    ]}
-                />
-            </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <Steps
+                        title={t('pwa.iphone')}
+                        steps={[
+                            t('pwa.iphoneOpenSafari'),
+                            tRich('pwa.iphoneShare', {
+                                shareIcon: () => (
+                                    <StepIcon>
+                                        <Share aria-hidden />
+                                    </StepIcon>
+                                ),
+                            }),
+                            tRich('pwa.iphoneAddToHome', {
+                                action: strong,
+                                addIcon: () => (
+                                    <StepIcon>
+                                        <SquarePlus aria-hidden />
+                                    </StepIcon>
+                                ),
+                            }),
+                        ]}
+                    />
+                    <Steps
+                        title={t('pwa.android')}
+                        steps={[
+                            t('pwa.androidOpenChrome'),
+                            tRich('pwa.androidMenu', {
+                                menuIcon: () => (
+                                    <StepIcon>
+                                        <EllipsisVertical aria-hidden />
+                                    </StepIcon>
+                                ),
+                            }),
+                            tRich('pwa.androidInstall', { action: strong }),
+                        ]}
+                    />
+                </div>
+            </section>
 
             <Button
                 ref={doneButton}

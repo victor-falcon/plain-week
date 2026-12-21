@@ -60,7 +60,15 @@ describe('InstallAppCard', () => {
         render(<InstallAppCard />);
 
         expect(
-            screen.getByText(/Log in there to see the same week\./),
+            screen.getByText(/Log in on your phone to see the same week\./),
+        ).toBeTruthy();
+    });
+
+    it('tells guests their phone keeps its own planner', () => {
+        render(<InstallAppCard />);
+
+        expect(
+            screen.getByText(/your phone keeps its own planner\./),
         ).toBeTruthy();
     });
 

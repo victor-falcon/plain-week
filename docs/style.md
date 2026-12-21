@@ -286,11 +286,11 @@ forgets it otherwise).
 ### Install mobile app card
 
 `components/install-app/install-app-card.tsx`: how to get Plain Week on a phone, the native apps first and the PWA as
-the alternative. "Install mobile app" in
-the planner's account menu opens it (`components/install-app/install-app-menu-item.tsx`, `Smartphone` icon): right
-below Send feedback for users and guests, and left out on touch screens (`(pointer: coarse)`), where you are already on
-the phone (`canOfferInstall()`). It also opens by itself once on a desktop's first visit (a 1024px+ window with a fine
-pointer, not the installed app; `isDesktopBrowser()`), for guests and signed-in users alike, except:
+the alternative. "Install mobile app" in the planner's account menu opens it
+(`components/install-app/install-app-menu-item.tsx`, `Smartphone` icon): right below Send feedback for users and guests,
+and left out on touch screens (`(pointer: coarse)`), where you are already on the phone (`canOfferInstall()`). It also
+opens by itself once on a desktop's first visit (a 1024px+ window with a fine pointer, not the installed app;
+`isDesktopBrowser()`), for guests and signed-in users alike, except:
 
 - in a page load that showed the landing card or the MCP announcement card (`installAppStore.deferToNextLoad()`): it
   waits for the next visit, so two cards never chain, even when the planner page remounts after a visit to `/login`;
@@ -305,10 +305,10 @@ opens by itself on that device; the menu item always opens it. The open state is
 
 | Part        | Content and style                                                                                                                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Description | "Get the app, or install it from the browser: either way it works offline.", then "Log in there to see the same week." (signed in) or "Without an account, your phone keeps its own planner." (guest)                |
+| Description | "Get the app for your phone, or install it from the browser.", then "Log in on your phone to see the same week." (signed in) or "Without an account, your phone keeps its own planner." (guest)                      |
 | Apps        | The landing card's store buttons (`StoreButtons`, `data-test` `install-app-app-store` / `install-app-google-play`): App Store (new tab) and Google Play as coming soon                                               |
 | Own server  | Self-hosted only (`saas.enabled` false): "At sign-in in the app, choose your own server and enter **host**." (`data-test="install-app-self-hosted"`), since the apps connect to plainweek.eu by default              |
-| Browser     | "Or install it from the browser" (`font-semibold`), then the QR code and the steps below                                                                                                                             |
+| Browser     | A section titled "Or install it from the browser" (`h3`, `font-semibold`, the step boxes' titles are `h4`), with the QR code and the steps                                                                           |
 | QR code     | `window.location.origin + '/'`, encoded with `uqr` (ECC M) and drawn as one SVG path with a 4-module quiet zone: 112px, black on a white `rounded-xl` tile with `ring-border` in both themes, so cameras can read it |
 | Address     | "Scan the code with your phone's camera, or open **host** in its browser." (the host in `font-semibold text-foreground`, `break-all`)                                                                                |
 | Steps       | Two compact boxes (`rounded-2xl border-[1.5px]`, 14px padding, side by side from `sm`): iPhone (Safari, Share, Add to Home Screen, Add) and Android (Chrome, ⋮ menu, Install app, Install) with numbered dots        |

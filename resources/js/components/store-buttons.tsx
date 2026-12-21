@@ -34,7 +34,11 @@ function StoreLabel({ line, store }: { line: string; store: string }) {
  * `testPrefix` names their `data-test` hooks (`<prefix>-app-store`,
  * `<prefix>-google-play`).
  */
-export function StoreButtons({ testPrefix }: { testPrefix: string }) {
+export function StoreButtons({
+    testPrefix,
+}: {
+    testPrefix: 'landing' | 'install-app';
+}) {
     return (
         <div className="grid gap-3 sm:grid-cols-2">
             <Button
