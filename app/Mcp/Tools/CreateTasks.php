@@ -20,7 +20,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 
 #[Name('create_tasks')]
-#[Description('Creates up to 100 tasks at once, all or none. Each task goes to `date` (`YYYY-MM-DD`; omitted: today in the user\'s time zone; null: Someday), at the end of that list unless `before_id` / `after_id` name a task already there. Tasks of the same batch with the same `after_id` keep the batch order. With `recurrence` the task becomes a recurring series starting on its date (Someday tasks cannot repeat); it is then returned as its first occurrence (`kind: "occurrence"`, id `<series id>:<YYYY-MM-DD>`) with its `series_id`.')]
+#[Description('Creates up to 100 tasks at once, all or none. Each task goes to `date` (`YYYY-MM-DD`; omitted: today in the user\'s time zone; null: Someday), at the end of that list unless `before_id` / `after_id` name a task already there. Tasks of the same batch with the same `after_id` keep the batch order. With `recurrence` the task becomes a recurring series starting on its date (Someday tasks cannot repeat), on fixed dates or, with `from: "completion"`, some days after each time it is done; it is then returned as its first occurrence (`kind: "occurrence"`, id `<series id>:<YYYY-MM-DD>`) with its `series_id`.')]
 #[IsDestructive(false)]
 #[IsOpenWorld(false)]
 class CreateTasks extends WriteTool

@@ -19,25 +19,25 @@ not be merged.
 
 Same shape on the client and on the wire. Keys are `snake_case` both on the wire and in Dexie.
 
-| Field             | Type                                                                                                                                                   | Notes                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `id`              | string (UUID v7)                                                                                                                                       | Generated on the client                                                                |
-| `text`            | string                                                                                                                                                 |                                                                                        |
-| `date`            | `'YYYY-MM-DD'` \| `null`                                                                                                                               | `null` means Someday                                                                   |
-| `someday_column`  | `0` \| `1` \| `2` \| `null`                                                                                                                            | Required when `date` is `null`; only part of the Someday sort key                      |
-| `position`        | string                                                                                                                                                 | Fractional index key (npm `fractional-indexing`); order within a day or Someday column |
-| `done`            | boolean                                                                                                                                                |                                                                                        |
-| `done_at`         | ISO-8601 string \| `null`                                                                                                                              |                                                                                        |
-| `color`           | `'none'` \| `'pink'` \| `'yellow'` \| `'black'` \| `'grey'` \| `'cornflower'` \| `'mango'` \| `'green'` \| `'lilac'`                                   | Default `'none'`                                                                       |
-| `time`            | `'HH:mm'` \| `null`                                                                                                                                    |                                                                                        |
-| `notes`           | string                                                                                                                                                 | Plain text; the UI makes its web links clickable                                       |
-| `subtasks`        | array of `{ id: string, text: string, done: boolean }`                                                                                                 | Stored as JSON                                                                         |
-| `recurrence`      | `{ type: 'daily', every: number, until? }` \| `{ type: 'weekly', weekdays: number[], until? }` \| `{ type: 'monthly', day: number, until? }` \| `null` | Only on a series row; stored as JSON. See [Recurring tasks](#recurring-tasks)          |
-| `series_id`       | string \| `null`                                                                                                                                       | Only on an exception row: id of the series it overrides                                |
-| `occurrence_date` | `'YYYY-MM-DD'` \| `null`                                                                                                                               | Only on an exception row: the original generated date it replaces                      |
-| `created_at`      | ISO-8601 string (UTC, ms)                                                                                                                              | Set by the client                                                                      |
-| `updated_at`      | ISO-8601 string (UTC, ms)                                                                                                                              | Set by the client on every change; drives last-write-wins                              |
-| `deleted_at`      | ISO-8601 string \| `null`                                                                                                                              | Soft delete (tombstone). Never hard-delete through sync                                |
+| Field             | Type                                                                                                                                                                        | Notes                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `id`              | string (UUID v7)                                                                                                                                                            | Generated on the client                                                                |
+| `text`            | string                                                                                                                                                                      |                                                                                        |
+| `date`            | `'YYYY-MM-DD'` \| `null`                                                                                                                                                    | `null` means Someday                                                                   |
+| `someday_column`  | `0` \| `1` \| `2` \| `null`                                                                                                                                                 | Required when `date` is `null`; only part of the Someday sort key                      |
+| `position`        | string                                                                                                                                                                      | Fractional index key (npm `fractional-indexing`); order within a day or Someday column |
+| `done`            | boolean                                                                                                                                                                     |                                                                                        |
+| `done_at`         | ISO-8601 string \| `null`                                                                                                                                                   |                                                                                        |
+| `color`           | `'none'` \| `'pink'` \| `'yellow'` \| `'black'` \| `'grey'` \| `'cornflower'` \| `'mango'` \| `'green'` \| `'lilac'`                                                        | Default `'none'`                                                                       |
+| `time`            | `'HH:mm'` \| `null`                                                                                                                                                         |                                                                                        |
+| `notes`           | string                                                                                                                                                                      | Plain text; the UI makes its web links clickable                                       |
+| `subtasks`        | array of `{ id: string, text: string, done: boolean }`                                                                                                                      | Stored as JSON                                                                         |
+| `recurrence`      | `{ type: 'daily', every: number, from?: 'completion', until? }` \| `{ type: 'weekly', weekdays: number[], until? }` \| `{ type: 'monthly', day: number, until? }` \| `null` | Only on a series row; stored as JSON. See [Recurring tasks](#recurring-tasks)          |
+| `series_id`       | string \| `null`                                                                                                                                                            | Only on an exception row: id of the series it overrides                                |
+| `occurrence_date` | `'YYYY-MM-DD'` \| `null`                                                                                                                                                    | Only on an exception row: the original generated date it replaces                      |
+| `created_at`      | ISO-8601 string (UTC, ms)                                                                                                                                                   | Set by the client                                                                      |
+| `updated_at`      | ISO-8601 string (UTC, ms)                                                                                                                                                   | Set by the client on every change; drives last-write-wins                              |
+| `deleted_at`      | ISO-8601 string \| `null`                                                                                                                                                   | Soft delete (tombstone). Never hard-delete through sync                                |
 
 Server-only columns: `user_id` (foreign key), `version` (unsigned bigint, monotonically increasing, assigned on every
 accepted write) and `counted_at` (server time at which the row first became a live, standalone task; the Unix epoch for
@@ -73,7 +73,9 @@ client from local data, never fetched. Every row is exactly one of three kinds:
 
 `recurrence` is `{ "type": "daily", "every": 1–365 }` (an integer number of days), `{ "type": "weekly", "weekdays":
 [1, 3, 5] }` (ISO weekdays, 1 = Monday … 7 = Sunday, unique, sorted, at least one) or `{ "type": "monthly", "day": 1–31 }`,
-each with an optional `"until": "YYYY-MM-DD"` (inclusive end, not before `date`). No other keys are allowed.
+each with an optional `"until": "YYYY-MM-DD"` (inclusive end, not before `date`). A daily rule may also have
+`"from": "completion"` ([below](#repeat-after-completion)); without it, it counts from the scheduled date. No other keys
+are allowed.
 
 Expansion (client, pure function): for a visible date range a series yields a virtual occurrence on every matching date
 from its `date` to `until` (if set). Daily matches `date` plus a multiple of `every` days (counted in calendar days, so
@@ -85,6 +87,25 @@ never holds series or virtual occurrences. Any change to an occurrence materiali
 edits end the series with `until` = the day before and start a new series anchored on that occurrence (so a new daily
 `every` counts from there). The client data layer owns the details (see
 [Client data layer](#client-data-layer)).
+
+#### Repeat after completion
+
+`{ "type": "daily", "every": 21, "from": "completion" }` counts from the day the task was done: scheduled on 19 Dec and
+done on 28 Dec, it comes back on 18 Jan. `"completion"` is the only value of `from`. Completing writes only the exception,
+never the series row; everything else is derived from the rows, so un-completing it undoes the change and offline devices
+converge. Only the winning exception of each `occurrence_date` counts:
+
+- **Pending.** At most one item. If there are live exceptions that are not done, it is the one with the earliest
+  `occurrence_date`, at its own `date` (or in Someday). Otherwise it is a virtual occurrence on `date` when there are no
+  exceptions, and else on the later of `date` and the last base day + `every`. The base day of a done exception is the
+  local day of its `done_at` (also when it was deleted later; its `occurrence_date` when `done_at` is missing), and that
+  of a skipped (deleted) one its `occurrence_date`. While that date is already the `occurrence_date` of an exception,
+  `every` days are added. Past `until` there is none.
+- **Local day** is the browser's on the client and the stored time zone (`User::timezoneOrDefault()`) on the server.
+- **Projections.** The client also shows the dates that would follow, view-only; the server never returns them.
+- **Splits and rule changes** keep what was done. The old series ends with `until` = its own `date` (it is deleted when no
+  exception is left), its undone exceptions are deleted, and a new series starts where the item is shown. A done item
+  becomes the new series' exception on its first date, along with the done and skipped ones after it.
 
 The server treats the three fields as plain synced columns (same LWW, same push/pull):
 
@@ -100,6 +121,10 @@ The server treats the three fields as plain synced columns (same LWW, same push/
   disappears from those clients when a weekly or monthly series they hold turns daily. A push from such a client to a
   stored daily series is rejected, like the pre-v0.0.2 rule above, so it can never overwrite or delete one. The
   exceptions of a daily series still reach those clients, which show them as one-off tasks.
+- Clients before format `4` do not know `from`. Their pull gets such a series as a plain daily rule, without `from` (in the
+  response only; below `2` it is a tombstone, like any daily one), and their push to a stored one is rejected, so `from` is
+  never lost. Their writes to its exceptions are accepted. A client that moves to `4` pulls from `0` once and gets the
+  series with `from` and the same `updated_at` as the copy it holds.
 - `series_id` is not a foreign key: an exception may arrive before its series (any order across batches). It is
   indexed with `user_id`. Pull only ever returns the user's own rows, so a `series_id` pointing at someone else's task
   exposes nothing. Uniqueness of `(series_id, occurrence_date)` is not enforced by the server either: the client keeps
@@ -114,8 +139,9 @@ Each user may send 120 sync requests a minute (`throttle:sync`, shared with the 
 (native apps) use the same contract under `/api/v1/sync/*`, see [App API](#app-api).
 
 Both take an optional `X-Sync-Format: <int>` header that says what the client understands: none (or `1`) is a client
-up to v0.0.3; `2` adds daily rules; `3` adds label names (`labels` on push and pull). A missing or malformed header
-counts as `1`; a higher one as the newest the server knows. The client sends `3` (`SYNC_FORMAT` in
+up to v0.0.3; `2` adds daily rules; `3` adds label names (`labels` on push and pull); `4` adds
+daily rules that count from completion (`from`). A missing or malformed header counts as `1`; a higher one as the newest
+the server knows. The client sends `3` (`SYNC_FORMAT` in
 `lib/sync/transport.ts`); the server's side is `App\Actions\Sync\SyncFormat`. What changes for an older format is in
 [Recurring tasks](#recurring-tasks) and below: a pull below `3` has no `labels` key at all (its cursor passes over
 label versions, so a client that moves to `3` pulls from `0` once, see [Client sync engine](#client-sync-engine)).
@@ -1209,6 +1235,8 @@ It is a port of the client's expansion (`lib/recurrence/expand.ts` and `queryRan
   occurrences there: `id` is `${series_id}:${YYYY-MM-DD}`, `taskId` the series, content from the series, not done.
 - The winning exception of an occurrence (newest `updated_at`, then greater id) replaces it, wherever it moved, or
   hides it when deleted. A losing duplicate is never returned, and an exception whose series is gone still is.
+- A series that [repeats after completion](#repeat-after-completion) generates its pending occurrence only, never
+  projections, so notifications and calendars get just that one. All its exceptions are loaded, whatever their dates.
 - Done items are included. An occurrence keeps its `(seriesId, occurrenceDate)` when it is edited or moved (its `id`
   turns from the occurrence id into the exception row's id), so key anything stored per occurrence on that pair.
 
@@ -1228,6 +1256,7 @@ so a change to one side goes into both. Browsers pick its writes up on their nex
 | Method                                                    | Client counterpart                                                    |
 | --------------------------------------------------------- | --------------------------------------------------------------------- |
 | `findTask($id)`, `listTasksIn($date \| null)`             | `queryTask`, `listTasksIn`                                            |
+| `getTask($id)`                                            | (server only) `findTask` that throws the error below                  |
 | `createTask($input)`, `createTasks($inputs)`              | `createTask` (a batch is placed as if created one after the other)    |
 | `updateTask($id, $patch, $scope)`, `toggleDone($id)`      | `updateTask`, `toggleDone`                                            |
 | `updateSubtasks($id, $update, $scope)`                    | `updateSubtasks`                                                      |
@@ -1247,6 +1276,10 @@ so a change to one side goes into both. Browsers pick its writes up on their nex
   message lists the field errors), a neighbour whose stored position is not a valid key, a date that is not
   `YYYY-MM-DD`) throws `InvalidTaskChange`; a file that cannot be imported throws `ImportError`. All
   extend `TaskDomainException`, and the message is meant for the user. Nothing is written when one is thrown.
+- **Repeat after completion.** Only the pending occurrence id is valid. `getTask` and every mutation refuse another date of
+  the series with an `InvalidTaskChange` that names the pending one (`TaskQueries::pending`). `carryOverTasks` also moves
+  the overdue pending item, as its exception row, and `restoreTask` on the series also restores the exceptions deleted
+  with it (they share its `deleted_at`). Tests: `CompletionRecurrenceTest.php`.
 - **Writes.** Each method runs in one transaction whose first statement takes the `sync_versions` write lock
   (`App\Actions\Sync\SyncVersions::lock()`), so it reads and writes as if alone, like a push. Every written row is
   validated with the push rules (`App\Tasks\TaskRecordRules`, shared with `PushRequest`), gets a fresh version
@@ -1304,6 +1337,8 @@ never reads it back: an event edited in Google is overwritten the next time its 
   Someday tasks, tombstones and series rows have none, so moving a task to Someday or deleting it deletes its event.
   Events dated before the 30-day window are left alone, so the calendar keeps the past, and so is the event of a
   generated occurrence older than 7 days (kept up to date while it is in the 30 days, never created).
+  A series that repeats after completion has one event for its pending occurrence, up to 30 days overdue like a plain task; when that date
+  moves (done later, un-done), the old event is deleted and the new one created.
 - **The event.** Untimed: all day on `date`. Timed: 20 minutes from `date time`, sent as an RFC 3339 time with its
   offset plus `timeZone`, so DST days are right. Summary `🎯 {text}`, `✅ {text}` when done. Description: the notes,
   a blank line and `Open in Plain Week: APP_URL/?task=<id>` (the [task link](#planner-ui), with the occurrence id for
@@ -1477,7 +1512,7 @@ push; browsers pick changes up on their next pull. The offline-first rule is unt
 - **Rate limit.** `throttle:mcp`: `MCP_RATE_LIMIT` requests a minute (default 120) per user.
 - **Server** (`App\Mcp\Servers\PlainWeekServer`): name `Plain Week`, version from `package.json`, tools only. Its
   instructions tell agents what Plain Week is, that ids are UUIDs, that a `null` date is Someday, that a recurring
-  occurrence is `<series id>:<YYYY-MM-DD>`, that every date is a calendar date in the user's time zone, which tools
+  occurrence is `<series id>:<YYYY-MM-DD>`, that a rule with `from: "completion"` has one pending occurrence at a time, that every date is a calendar date in the user's time zone, which tools
   read, how to place a task (`before_id` / `after_id`), that `delete_task` returns a `restore_id`, and that the user
   sees their changes in Settings › Agents & apps › Activity.
 - **Tools** (`app/Mcp/Tools`, [catalogue below](#mcp-tools)).
@@ -1515,24 +1550,24 @@ argument also takes an occurrence id (`<series id>:<YYYY-MM-DD>`); `scope` (`thi
 occurrences. `before_id` / `after_id` must name a task of the target list (the domain would ignore a stray one); the
 tool answers an error instead. `tools/list` returns every tool in one page.
 
-| Tool             | Annotations             | What it does                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_profile`    | read-only, idempotent   | `name`, `email`, `timezone`, `today` and `weekday` in it, `app_version`, `sync_access`, `labels` (the color label names), `plans_url`. The only tool without a plan (`AvailableWithoutPlan`)                                                                                                                                                                                                             |
-| `list_tasks`     | read-only, idempotent   | `from`–`to` (inclusive, at most 92 days): every day with its tasks in display order (timed first by time, then position), occurrences and done tasks included, plus `today`                                                                                                                                                                                                                              |
-| `list_someday`   | read-only, idempotent   | The Someday list in its order. Tasks done before the current week's Monday (user's midnight) are archived and left out unless `include_archived`, like the client's `isArchivedSomeday`; `archived_hidden` counts them                                                                                                                                                                                   |
-| `get_task`       | read-only, idempotent   | One item by id or occurrence id, and for an occurrence or exception its `series` (with the rule)                                                                                                                                                                                                                                                                                                         |
-| `search_tasks`   | read-only, idempotent   | `query` in text, notes or subtask texts (case-insensitive) over the live rows: a series is found once as the series, changed occurrences as exceptions, losing duplicates never. Filters `from`/`to` (a series counts while it runs in the range), `done`, `color`, `recurring`. Ordered by date, Someday last; `limit` (20, max 100) and an offset `cursor`                                             |
-| `export_tasks`   | read-only, idempotent   | The [export file](#export-format), rows selected by `TaskImport::backupRows` like the client's export                                                                                                                                                                                                                                                                                                    |
-| `create_tasks`   | not destructive         | Up to 100 tasks, all or none: `text`, `date` (omitted: today; null: Someday), `before_id`/`after_id`, `color`, `time`, `notes`, `subtasks`, `recurrence`. Created one by one in the transaction; tasks of the batch with the same anchor (date, `after_id`, `before_id`) are chained after each other so they keep their order (the domain alone would reverse them). Errors name the task (`Task 2: …`) |
-| `update_task`    | not destructive         | `text`, `done`, `color`, `time`, `notes`, with `scope` (default `this`). `done` with scope `future` on an occurrence is refused (done is per occurrence)                                                                                                                                                                                                                                                 |
-| `set_subtasks`   | not destructive         | A list of `add` / `edit` / `toggle` / `remove` / `reorder` operations by subtask id, applied in order inside `updateSubtasks` (one transaction); an unknown subtask id fails the whole call                                                                                                                                                                                                              |
-| `move_task`      | not destructive         | To a day or Someday (`date: null`, required), between `before_id` / `after_id`. An occurrence moves alone (it becomes an exception); a series cannot move (the error points at its occurrence ids)                                                                                                                                                                                                       |
-| `duplicate_task` | not destructive         | A plain copy right after the original, new ids for it and its subtasks                                                                                                                                                                                                                                                                                                                                   |
-| `set_recurrence` | not destructive         | `recurrence` (a rule or null, required) with `scope` (default `future`), as `setRecurrence`. Returns what stands for the task and its `series`                                                                                                                                                                                                                                                           |
-| `delete_task`    | destructive             | `scope` (default `this`). Returns the deleted item and a `restore_id` (the occurrence id for a deleted occurrence, the row id otherwise; null when `future` only ended the series, which then comes back as `series`)                                                                                                                                                                                    |
-| `restore_task`   | not destructive         | Restores a tombstone by id or occurrence id; refuses a task that is not deleted, and one date of a deleted series before the series. Restoring a series does not restore the exceptions deleted with it (the description says so)                                                                                                                                                                        |
-| `carry_over`     | not destructive, idemp. | `carryOverTasks` for the user's today; returns `today`, `moved` and the moved tasks                                                                                                                                                                                                                                                                                                                      |
-| `import_tasks`   | not destructive         | `file`: the export file as an object or a JSON string; adds its tasks like the client's import. At most 2000 tasks per call, because the import holds the sync write lock for its whole transaction. Returns `added`, `recurring` and the new ids                                                                                                                                                        |
+| Tool             | Annotations             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_profile`    | read-only, idempotent   | `name`, `email`, `timezone`, `today` and `weekday` in it, `app_version`, `sync_access`, `labels` (the color label names), `plans_url`. The only tool without a plan (`AvailableWithoutPlan`)                                                                                                                                                                                                                                          |
+| `list_tasks`     | read-only, idempotent   | `from`–`to` (inclusive, at most 92 days): every day with its tasks in display order (timed first by time, then position), occurrences (only the pending one of a series that repeats after completion) and done tasks included, plus `today`                                                                                                                                                                                          |
+| `list_someday`   | read-only, idempotent   | The Someday list in its order. Tasks done before the current week's Monday (user's midnight) are archived and left out unless `include_archived`, like the client's `isArchivedSomeday`; `archived_hidden` counts them                                                                                                                                                                                                                |
+| `get_task`       | read-only, idempotent   | One item by id or occurrence id, and for an occurrence or exception its `series` (with the rule). A series that repeats after completion comes with `pending`, its occurrence to do next                                                                                                                                                                                                                                              |
+| `search_tasks`   | read-only, idempotent   | `query` in text, notes or subtask texts (case-insensitive) over the live rows: a series is found once as the series, changed occurrences as exceptions, losing duplicates never. Filters `from`/`to` (a series counts while it runs in the range; one that repeats after completion, when its pending occurrence is in it), `done`, `color`, `recurring`. Ordered by date, Someday last; `limit` (20, max 100) and an offset `cursor` |
+| `export_tasks`   | read-only, idempotent   | The [export file](#export-format), rows selected by `TaskImport::backupRows` like the client's export                                                                                                                                                                                                                                                                                                                                 |
+| `create_tasks`   | not destructive         | Up to 100 tasks, all or none: `text`, `date` (omitted: today; null: Someday), `before_id`/`after_id`, `color`, `time`, `notes`, `subtasks`, `recurrence`. Created one by one in the transaction; tasks of the batch with the same anchor (date, `after_id`, `before_id`) are chained after each other so they keep their order (the domain alone would reverse them). Errors name the task (`Task 2: …`)                              |
+| `update_task`    | not destructive         | `text`, `done`, `color`, `time`, `notes`, with `scope` (default `this`). `done` with scope `future` on an occurrence is refused (done is per occurrence)                                                                                                                                                                                                                                                                              |
+| `set_subtasks`   | not destructive         | A list of `add` / `edit` / `toggle` / `remove` / `reorder` operations by subtask id, applied in order inside `updateSubtasks` (one transaction); an unknown subtask id fails the whole call                                                                                                                                                                                                                                           |
+| `move_task`      | not destructive         | To a day or Someday (`date: null`, required), between `before_id` / `after_id`. An occurrence moves alone (it becomes an exception); a series cannot move (the error points at its occurrence ids)                                                                                                                                                                                                                                    |
+| `duplicate_task` | not destructive         | A plain copy right after the original, new ids for it and its subtasks                                                                                                                                                                                                                                                                                                                                                                |
+| `set_recurrence` | not destructive         | `recurrence` (a rule or null, required) with `scope` (default `future`), as `setRecurrence`; `from` is optional in a daily rule. Returns what stands for the task and its `series`                                                                                                                                                                                                                                                    |
+| `delete_task`    | destructive             | `scope` (default `this`). Returns the deleted item and a `restore_id` (the occurrence id for a deleted occurrence, the row id otherwise; null when `future` only ended the series, which then comes back as `series`)                                                                                                                                                                                                                 |
+| `restore_task`   | not destructive         | Restores a tombstone by id or occurrence id; refuses a task that is not deleted, and one date of a deleted series before the series. Restoring a series does not restore the exceptions deleted with it (the description says so)                                                                                                                                                                                                     |
+| `carry_over`     | not destructive, idemp. | `carryOverTasks` for the user's today; returns `today`, `moved` and the moved tasks (a pending occurrence under its new id)                                                                                                                                                                                                                                                                                                           |
+| `import_tasks`   | not destructive         | `file`: the export file as an object or a JSON string; adds its tasks like the client's import. At most 2000 tasks per call, because the import holds the sync write lock for its whole transaction. Returns `added`, `recurring` and the new ids                                                                                                                                                                                     |
 
 Every tool also says `openWorldHint: false`.
 

@@ -13,6 +13,7 @@ use Illuminate\Support\Collection;
  * ({@see TaskRepository}) read through it inside their transaction.
  *
  * @phpstan-import-type TaskRecord from PlannerItem
+ * @phpstan-import-type Recurrence from TaskOccurrences
  */
 final class TaskQueries
 {
@@ -21,7 +22,7 @@ final class TaskQueries
     /**
      * A live item by id, or null when it does not exist or was deleted. The id may be a row id or an occurrence id;
      * an occurrence that has an exception row resolves to that row (null when it is deleted), and a losing duplicate
-     * exception resolves to null.
+     * exception resolves to null. Of a series that repeats from completion only the pending occurrence exists.
      */
     public function find(string $id): ?PlannerItem
     {
@@ -51,8 +52,14 @@ final class TaskQueries
             return $exception['deleted_at'] === null ? PlannerItem::fromRow($exception) : null;
         }
 
-        /** @var array{type: 'daily'|'weekly'|'monthly', every?: int, weekdays?: list<int>, day?: int, until?: string|null} $rule */
+        /** @var Recurrence $rule */
         $rule = $series['recurrence'];
+
+        if (RecurrenceRule::countsFromCompletion($rule)) {
+            $pending = $this->pending($series['id']);
+
+            return $pending?->id() === $id ? $pending : null;
+        }
 
         return RecurrenceRule::occursOn($rule, (string) $series['date'], $occurrence['date'])
             ? PlannerItem::occurrence($series, $occurrence['date'])
@@ -81,6 +88,48 @@ final class TaskQueries
         return $row !== null && $row['deleted_at'] === null && PlannerItem::fromRow($row)->kind === ItemKind::Series
             ? $row
             : null;
+    }
+
+    /**
+     * The pending item of a live series that repeats from completion ({@see TaskOccurrences::pending}); null when the
+     * series ended or does not repeat that way.
+     */
+    public function pending(string $seriesId): ?PlannerItem
+    {
+        $series = $this->tasks()->whereKey($seriesId)->whereNull('deleted_at')->whereNotNull('date')->first();
+
+        if ($series === null || ! TaskOccurrences::countsFromCompletion($series)) {
+            return null;
+        }
+
+        $exceptions = $this->tasks()->where('series_id', $seriesId)->get();
+        $pending = TaskOccurrences::pending($series, $exceptions, $this->user->timezoneOrDefault());
+
+        return match (true) {
+            $pending === null => null,
+            $pending instanceof Task => PlannerItem::fromRow($pending->toRecord()),
+            default => PlannerItem::occurrence($series->toRecord(), $pending),
+        };
+    }
+
+    /**
+     * The id of the first undone occurrence a live series shows from `$date` on (within a year), or null.
+     */
+    public function firstUndoneFrom(string $seriesId, string $date): ?string
+    {
+        $series = $this->tasks()->whereKey($seriesId)->whereNull('deleted_at')->first();
+
+        if ($series === null) {
+            return null;
+        }
+
+        $exceptions = $this->tasks()->where('series_id', $seriesId)->get();
+        $last = RecurrenceRule::addDays($date, TaskRecordRules::MAX_EVERY_DAYS);
+
+        return collect(TaskOccurrences::expandSeries($series, $exceptions, $date, $last, $this->user->timezoneOrDefault()))
+            ->reject(fn (Occurrence $item) => $item->done)
+            ->sortBy('date')
+            ->first()?->id;
     }
 
     /**
@@ -161,12 +210,16 @@ final class TaskQueries
         if ($series->isNotEmpty()) {
             $exceptions = $this->tasks()
                 ->whereIn('series_id', $series->pluck('id'))
-                ->whereBetween('occurrence_date', [$first, $last])
+                ->where(fn (Builder $query) => $query
+                    ->whereBetween('occurrence_date', [$first, $last])
+                    ->orWhereIn('series_id', $series->filter(TaskOccurrences::countsFromCompletion(...))->pluck('id')))
                 ->get();
+            $timezone = $this->user->timezoneOrDefault();
             $byId = $exceptions->keyBy('id');
+            $bySeries = $exceptions->groupBy('series_id');
 
             foreach ($series as $row) {
-                foreach (TaskOccurrences::expandSeries($row, $exceptions, $first, $last) as $occurrence) {
+                foreach (TaskOccurrences::expandSeries($row, $bySeries->get($row->id, []), $first, $last, $timezone) as $occurrence) {
                     $item = $occurrence->isGenerated()
                         ? PlannerItem::occurrence($row->toRecord(), $occurrence->date)
                         : PlannerItem::fromRow($byId->get($occurrence->taskId)?->toRecord() ?? $row->toRecord());

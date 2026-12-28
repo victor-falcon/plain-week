@@ -14,7 +14,8 @@ class PullTasks
      *
      * Clients that do not understand daily rules get a daily series as a tombstone (v0.0.3 crashes on a live one), so
      * it also disappears there when a weekly or monthly series they hold becomes daily. Its exceptions still come, and
-     * those clients show them as one-off tasks. The rows are only changed in the response, never stored.
+     * those clients show them as one-off tasks. Clients before format 4 get a rule that counts from completion as a
+     * plain daily one, without its `from`. The rows are only changed in the response, never stored.
      *
      * Clients that sync labels (format 3) also get the user's label names. Tasks and labels share one version
      * sequence, so a page holds the `$limit` rows of either kind with the lowest versions after the cursor. Older
@@ -47,6 +48,14 @@ class PullTasks
                 if (($task->recurrence['type'] ?? null) === 'daily') {
                     $task->deleted_at ??= $task->updated_at;
                 }
+            });
+        }
+
+        if (! $format->understandsCompletionRules()) {
+            $tasks->each(function (Task $task) {
+                $recurrence = $task->recurrence;
+                unset($recurrence['from']);
+                $task->recurrence = $recurrence;
             });
         }
 

@@ -250,7 +250,7 @@ final class TaskImport
      * @param  non-empty-list<TaskRecord>  $rows
      * @return TaskRecord
      */
-    private static function winningException(array $rows): array
+    public static function winningException(array $rows): array
     {
         $winner = $rows[0];
 

@@ -295,7 +295,7 @@ it('ignores rows passed as exceptions that are not exception rows', function () 
 
     expect(array_map(
         fn (Occurrence $item) => $item->id,
-        TaskOccurrences::expandSeries($series, [$notAnException], '2026-10-12', '2026-10-18'),
+        TaskOccurrences::expandSeries($series, [$notAnException], '2026-10-12', '2026-10-18', 'UTC'),
     ))->toBe(['series:2026-10-12', 'series:2026-10-14', 'series:2026-10-16']);
 });
 

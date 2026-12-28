@@ -285,6 +285,44 @@ describe('set_recurrence', function () {
             ->and(McpActivity::query()->latest('id')->first()->summary)->toBe('Stopped “Water plants” repeating');
     });
 
+    test('repeats after completion: get_task finds the pending occurrence, and doing it brings the next one', function () {
+        $created = toolResult($this->token, 'create_tasks', ['tasks' => [
+            ['text' => 'Haircut', 'date' => '2026-11-10', 'recurrence' => ['type' => 'daily', 'every' => 21, 'from' => 'completion']],
+        ]])['created'][0];
+        $seriesId = $created['series_id'];
+        $list = fn () => collect(toolResult($this->token, 'list_tasks', ['from' => '2026-11-01', 'to' => '2027-01-15'])['days'])
+            ->flatMap(fn (array $day) => array_column($day['tasks'], 'id'))->all();
+
+        expect($created['id'])->toBe("{$seriesId}:2026-11-10")
+            ->and($list())->toBe([$created['id']])
+            ->and(toolResult($this->token, 'get_task', ['id' => $seriesId]))
+            ->pending->toMatchArray(['id' => $created['id']])
+            ->task->recurrence->toBe(['type' => 'daily', 'every' => 21, 'from' => 'completion'])
+            ->and(toolError($this->token, 'update_task', ['id' => "{$seriesId}:2026-12-01", 'done' => true]))->toContain($created['id'])
+            ->and(toolError($this->token, 'get_task', ['id' => "{$seriesId}:2026-12-01"]))->toContain($created['id']);
+
+        // Done today, the 20th in Madrid.
+        $done = toolResult($this->token, 'update_task', ['id' => $created['id'], 'done' => true])['task'];
+
+        expect($list())->toBe([$done['id'], "{$seriesId}:2026-12-11"])
+            ->and(toolResult($this->token, 'search_tasks', ['query' => 'haircut', 'from' => '2026-12-11', 'to' => '2026-12-11'])['total'])->toBe(1)
+            ->and(toolResult($this->token, 'search_tasks', ['query' => 'haircut', 'from' => '2026-12-12'])['total'])->toBe(0);
+
+        toolResult($this->token, 'set_recurrence', ['id' => $seriesId, 'recurrence' => ['type' => 'daily', 'every' => 1, 'from' => 'completion']]);
+
+        expect(McpActivity::query()->latest('id')->first()->summary)->toBe('Set “Haircut” to repeat 1 day after done');
+    });
+
+    test('changing an old series to repeat after completion starts at its next occurrence', function () {
+        $task = $this->tasks->createTask(['text' => 'Haircut', 'date' => '2026-01-01']);
+        $this->tasks->setRecurrence($task['id'], ['type' => 'daily', 'every' => 7]);
+
+        $result = toolResult($this->token, 'set_recurrence', ['id' => $task['id'], 'recurrence' => ['type' => 'daily', 'every' => 21, 'from' => 'completion']]);
+
+        expect($result['task'])->toMatchArray(['kind' => 'occurrence', 'date' => '2026-11-26'])
+            ->and(Task::find($task['id'])->recurrence['until'])->toBe('2026-11-25');
+    });
+
     test('takes one occurrence out with scope this', function () {
         $gym = $this->tasks->createTask(['text' => 'Gym', 'date' => '2026-11-16']);
         $this->tasks->setRecurrence($gym['id'], ['type' => 'daily', 'every' => 1]);
@@ -304,7 +342,7 @@ describe('set_recurrence', function () {
             ->and(toolError($this->token, 'set_recurrence', ['id' => $task['id'], 'recurrence' => ['type' => 'monthly', 'day' => 40]]))
             ->toBe('A monthly rule needs a day from 1 to 31.')
             ->and(toolError($this->token, 'set_recurrence', ['id' => $task['id'], 'recurrence' => ['frequency' => 'weekly']]))
-            ->toBe('A repeat rule is an object with only type, every, weekdays, day and until.')
+            ->toBe('A repeat rule is an object with only type, every, from, weekdays, day and until.')
             ->and(toolError($this->token, 'set_recurrence', ['id' => $task['id']]))->toContain('recurrence');
     });
 });
@@ -402,6 +440,18 @@ describe('carry_over', function () {
         expect(toolResult($this->token, 'carry_over')['moved'])->toBe(0)
             ->and(McpActivity::count())->toBe(1);
     });
+});
+
+test('carry_over returns the pending occurrence it moved, under its new id', function () {
+    $task = $this->tasks->createTask(['text' => 'Haircut', 'date' => '2026-11-10']);
+    $this->tasks->setRecurrence($task['id'], ['type' => 'daily', 'every' => 21, 'from' => 'completion']);
+
+    $result = toolResult($this->token, 'carry_over');
+    $row = Task::query()->where('series_id', $task['id'])->sole();
+
+    expect($result['moved'])->toBe(1)
+        ->and($result['tasks'][0])->toMatchArray(['id' => $row->id, 'date' => '2026-11-20', 'occurrence_date' => '2026-11-10'])
+        ->and(McpActivity::sole()->task_ids)->toBe([$row->id]);
 });
 
 describe('import_tasks', function () {

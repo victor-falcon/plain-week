@@ -194,6 +194,13 @@ describe('the feed', function () {
             ->and($events->pluck('RRULE')->filter())->toBeEmpty();
     });
 
+    test('a series that repeats after completion has its pending occurrence only', function () {
+        // 16 days overdue: still there, since nothing follows it.
+        feedTask(['id' => 'series', 'date' => '2026-10-10', 'recurrence' => ['type' => 'daily', 'every' => 7, 'from' => 'completion']]);
+
+        expect(collect(feedEvents())->pluck('UID')->all())->toBe(['series:2026-10-10@plan.example.com']);
+    });
+
     test('an edited or moved occurrence keeps its UID', function () {
         feedTask(['id' => 'series', 'text' => 'Gym', 'date' => '2026-10-26', 'recurrence' => ['type' => 'weekly', 'weekdays' => [1]]]);
         $before = collect(feedEvents())->firstWhere('UID', 'series:2026-11-02@plan.example.com');

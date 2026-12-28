@@ -48,10 +48,11 @@ final class Schemas
         return $schema->object([
             'type' => $schema->string()->enum(['daily', 'weekly', 'monthly'])->required(),
             'every' => $schema->integer()->min(1)->max(TaskRecordRules::MAX_EVERY_DAYS)->description('daily only: every N days (1 = every day).'),
+            'from' => $schema->string()->enum(['completion'])->description('daily only: what `every` counts from. Omit it to count from the scheduled date (fixed dates, whether or not the task was done). `completion` counts from the day the task was marked done: "21 days after the last haircut".'),
             'weekdays' => $schema->array()->items($schema->integer()->min(1)->max(7))->description('weekly only: ISO weekdays, 1 = Monday … 7 = Sunday.'),
             'day' => $schema->integer()->min(1)->max(31)->description('monthly only: day of the month (31 means the last day in shorter months).'),
             'until' => $schema->string()->format('date')->nullable()->description('Last date it may occur on (`YYYY-MM-DD`), or null to repeat forever.'),
-        ])->withoutAdditionalProperties()->description('A repeat rule: `{"type":"daily","every":1}`, `{"type":"weekly","weekdays":[1,3]}` or `{"type":"monthly","day":15}`, each with an optional `until`. The task\'s date is the first occurrence.');
+        ])->withoutAdditionalProperties()->description('A repeat rule: `{"type":"daily","every":1}`, `{"type":"daily","every":21,"from":"completion"}` (21 days after it is done), `{"type":"weekly","weekdays":[1,3]}` or `{"type":"monthly","day":15}`, each with an optional `until`. The task\'s date is the first occurrence.');
     }
 
     /**
@@ -67,7 +68,7 @@ final class Schemas
      */
     public static function recurrenceRules(string $key, bool $present = false): array
     {
-        return [$key => [...($present ? ['present'] : []), 'nullable', 'array:type,every,weekdays,day,until']];
+        return [$key => [...($present ? ['present'] : []), 'nullable', 'array:type,every,from,weekdays,day,until']];
     }
 
     /**
@@ -77,7 +78,7 @@ final class Schemas
      */
     public static function recurrenceMessages(string $key): array
     {
-        return [$key.'.array' => 'A repeat rule is an object with only type, every, weekdays, day and until.'];
+        return [$key.'.array' => 'A repeat rule is an object with only type, every, from, weekdays, day and until.'];
     }
 
     /**

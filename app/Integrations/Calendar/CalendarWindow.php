@@ -44,10 +44,11 @@ final readonly class CalendarWindow
     }
 
     /**
-     * False for a generated occurrence older than {@see self::OCCURRENCE_PAST_DAYS} days: a calendar does not add it.
+     * False for a generated occurrence older than {@see self::OCCURRENCE_PAST_DAYS} days: a calendar does not add it. The
+     * pending one of a series that repeats from completion is always fresh: like an overdue task, nothing follows it.
      */
     public static function isFresh(Occurrence $item, CarbonImmutable $today): bool
     {
-        return ! $item->isGenerated() || $item->date >= $today->subDays(self::OCCURRENCE_PAST_DAYS)->toDateString();
+        return ! $item->isGenerated() || $item->repeatsFromCompletion || $item->date >= $today->subDays(self::OCCURRENCE_PAST_DAYS)->toDateString();
     }
 }

@@ -12,7 +12,10 @@ use Illuminate\Support\Collection;
  * `resources/js/lib/db/queries.ts`): what a user's planner shows on a range of dates. Both sides must agree, so a change
  * to the rules goes into both, with the same test cases. See docs/architecture.md, "Recurring tasks".
  *
- * @phpstan-type Recurrence array{type: 'daily'|'weekly'|'monthly', every?: int, weekdays?: list<int>, day?: int, until?: string|null}
+ * A series that repeats from completion has one pending occurrence at most ({@see self::nextDate}). The client also draws
+ * the dates after it as projections; the server never returns those.
+ *
+ * @phpstan-type Recurrence array{type: 'daily'|'weekly'|'monthly', every?: int, from?: 'completion', weekdays?: list<int>, day?: int, until?: string|null}
  */
 final class TaskOccurrences
 {
@@ -45,6 +48,7 @@ final class TaskOccurrences
             ->filter(fn (Task $task) => ($task->recurrence['until'] ?? $last) >= $first);
 
         $winners = $this->winningExceptionsFor($user, $rows, $series, $first, $last);
+        $timezone = $user->timezoneOrDefault();
         $winnersBySeries = $winners->groupBy('series_id');
         $items = [];
 
@@ -53,7 +57,7 @@ final class TaskOccurrences
         }
 
         foreach ($series as $row) {
-            foreach (self::expandSeries($row, $winnersBySeries->get($row->id, []), $first, $last) as $item) {
+            foreach (self::expandSeries($row, $winnersBySeries->get($row->id, []), $first, $last, $timezone) as $item) {
                 $items[$item->id] = $item;
             }
         }
@@ -91,11 +95,13 @@ final class TaskOccurrences
      * What a series contributes to the dates `$first`–`$last` (inclusive): its generated occurrences, except those an
      * exception row replaces, plus its live exceptions that sit in the range. A deleted exception hides its occurrence;
      * of duplicate exceptions only the winner counts. `$exceptions` may contain rows of other series; they are ignored.
+     * A series that repeats from completion needs all its exceptions, whatever their dates, and generates its next
+     * occurrence only; `$timezone` is the user's.
      *
      * @param  iterable<Task>  $exceptions
      * @return list<Occurrence>
      */
-    public static function expandSeries(Task $series, iterable $exceptions, string $first, string $last): array
+    public static function expandSeries(Task $series, iterable $exceptions, string $first, string $last, string $timezone): array
     {
         $recurrence = $series->recurrence;
 
@@ -103,24 +109,25 @@ final class TaskOccurrences
             return [];
         }
 
-        $byDate = [];
-
-        foreach ($exceptions as $exception) {
-            if (self::isException($exception) && $exception->series_id === $series->id) {
-                $byDate[$exception->occurrence_date][] = $exception;
-            }
-        }
-
-        $winners = array_filter(array_map(self::winningException(...), $byDate));
+        $winners = self::winnersOf($series, $exceptions);
         $items = [];
-        $anchor = self::day($series->date);
-        $end = self::day(min($recurrence['until'] ?? $last, $last));
 
-        for ($day = self::day(max($series->date, $first)); $day <= $end; $day = $day->addDay()) {
-            $date = $day->toDateString();
+        if (RecurrenceRule::countsFromCompletion($recurrence)) {
+            $next = self::nextDate($series, $winners, $timezone);
 
-            if (self::matchesDay($recurrence, $anchor, $day) && ! isset($winners[$date])) {
-                $items[] = Occurrence::generated($series, $date);
+            if ($next !== null && $next >= $first && $next <= $last) {
+                $items[] = Occurrence::generated($series, $next);
+            }
+        } else {
+            $anchor = self::day($series->date);
+            $end = self::day(min($recurrence['until'] ?? $last, $last));
+
+            for ($day = self::day(max($series->date, $first)); $day <= $end; $day = $day->addDay()) {
+                $date = $day->toDateString();
+
+                if (self::matchesDay($recurrence, $anchor, $day) && ! isset($winners[$date])) {
+                    $items[] = Occurrence::generated($series, $date);
+                }
             }
         }
 
@@ -131,6 +138,78 @@ final class TaskOccurrences
         }
 
         return $items;
+    }
+
+    /**
+     * What is pending in a live series that repeats from completion: its undone exception with the earliest occurrence
+     * date (at its own `date`, null in Someday), else the date of the occurrence it generates; null when it ended.
+     *
+     * @param  iterable<Task>  $exceptions  All of the series' exceptions, deleted ones too.
+     */
+    public static function pending(Task $series, iterable $exceptions, string $timezone): Task|string|null
+    {
+        $winners = self::winnersOf($series, $exceptions);
+        ksort($winners);
+
+        return array_find($winners, self::isUndone(...)) ?? self::nextDate($series, $winners, $timezone);
+    }
+
+    /**
+     * The date of the occurrence a series that repeats from completion generates, or null when an exception is pending
+     * or the series ended: `every` days after the last time it was done (the day of `done_at` in `$timezone`) or
+     * skipped (the occurrence date), and never before the series' own date.
+     *
+     * @param  array<string, Task>  $winners  The winning exceptions of the series, by occurrence date.
+     */
+    private static function nextDate(Task $series, array $winners, string $timezone): ?string
+    {
+        if (array_any($winners, self::isUndone(...))) {
+            return null;
+        }
+
+        $every = max(1, $series->recurrence['every'] ?? 1);
+        $next = (string) $series->date;
+
+        if ($winners !== []) {
+            // Done and later deleted still counts from the day it was done.
+            $last = max(array_map(fn (Task $row) => $row->done && $row->done_at !== null
+                ? $row->done_at->setTimezone($timezone)->toDateString()
+                : (string) $row->occurrence_date, $winners));
+            $next = max($next, RecurrenceRule::addDays($last, $every));
+        }
+
+        // Done twice on one day: the date may already stand for another occurrence.
+        while (isset($winners[$next])) {
+            $next = RecurrenceRule::addDays($next, $every);
+        }
+
+        $until = $series->recurrence['until'] ?? null;
+
+        return $until === null || $next <= $until ? $next : null;
+    }
+
+    private static function isUndone(Task $exception): bool
+    {
+        return $exception->deleted_at === null && ! $exception->done;
+    }
+
+    /**
+     * The winning exceptions of `$series` among `$exceptions`, by occurrence date.
+     *
+     * @param  iterable<Task>  $exceptions
+     * @return array<string, Task>
+     */
+    private static function winnersOf(Task $series, iterable $exceptions): array
+    {
+        $byDate = [];
+
+        foreach ($exceptions as $exception) {
+            if (self::isException($exception) && $exception->series_id === $series->id) {
+                $byDate[$exception->occurrence_date][] = $exception;
+            }
+        }
+
+        return array_filter(array_map(self::winningException(...), $byDate));
     }
 
     /**
@@ -167,8 +246,8 @@ final class TaskOccurrences
 
     /**
      * The winning exception (deleted too) of every occurrence that matters here: those the series replace in the range,
-     * and those the exception rows dated in the range stand for (their occurrence may lie outside it). Keyed by
-     * `exceptionKey`.
+     * and those the exception rows dated in the range stand for (their occurrence may lie outside it), plus all of a
+     * series that repeats from completion. Keyed by `exceptionKey`.
      *
      * @param  Collection<int, Task>  $rows
      * @param  Collection<int, Task>  $series
@@ -189,7 +268,8 @@ final class TaskOccurrences
             ->whereNotNull('occurrence_date')
             ->where(fn ($query) => $query
                 ->whereBetween('occurrence_date', [$first, $last])
-                ->orWhereIn('occurrence_date', $exceptionRows->pluck('occurrence_date')->unique()->values()))
+                ->orWhereIn('occurrence_date', $exceptionRows->pluck('occurrence_date')->unique()->values())
+                ->orWhereIn('series_id', $series->filter(self::countsFromCompletion(...))->pluck('id')))
             ->get()
             ->filter(self::isException(...))
             ->groupBy(self::exceptionKey(...))
@@ -231,6 +311,11 @@ final class TaskOccurrences
         return $task->series_id !== null
             && $task->occurrence_date !== null
             && ! ($task->recurrence !== null && $task->date !== null);
+    }
+
+    public static function countsFromCompletion(Task $series): bool
+    {
+        return RecurrenceRule::countsFromCompletion($series->recurrence);
     }
 
     private static function exceptionKey(Task $task): string

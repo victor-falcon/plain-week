@@ -8,7 +8,6 @@ use App\Mcp\Support\TaskOutput;
 use App\Mcp\Support\WriteResult;
 use App\Tasks\ItemKind;
 use App\Tasks\Scope;
-use App\Tasks\TaskNotFound;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -17,7 +16,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 
 #[Name('delete_task')]
-#[Description('Deletes a task. On an occurrence of a recurring task, scope `this` (default) deletes only that date and `future` ends the series the day before (from its first date: the whole series). A series id deletes the whole series with every changed occurrence. A plain task, a single occurrence or a whole series can be brought back with `restore_task` and the `restore_id` returned (restoring a series does not bring back its changed occurrences); ending a series with `future` is undone by extending its rule with `set_recurrence`.')]
+#[Description('Deletes a task. On an occurrence of a recurring task, scope `this` (default) deletes only that date and `future` ends the series the day before (from its first date: the whole series). A series id deletes the whole series with every changed occurrence. A plain task, a single occurrence or a whole series can be brought back with `restore_task` and the `restore_id` returned (restoring a series on fixed dates does not bring back its changed occurrences); ending a series with `future` is undone by extending its rule with `set_recurrence`.')]
 #[IsDestructive]
 #[IsOpenWorld(false)]
 class DeleteTask extends WriteTool
@@ -34,7 +33,7 @@ class DeleteTask extends WriteTool
     {
         $validated = $request->validate(['id' => ['required', 'string'], ...Schemas::scopeRules()]);
         $scope = Schemas::scopeFrom($validated, Scope::This);
-        $item = $planner->tasks->findTask($validated['id']) ?? throw TaskNotFound::withId($validated['id']);
+        $item = $planner->tasks->getTask($validated['id']);
         $row = $planner->tasks->deleteTask($validated['id'], $scope);
         $text = TaskOutput::quote($item->task['text']);
         $ended = $item->belongsToSeries() && $scope === Scope::Future;

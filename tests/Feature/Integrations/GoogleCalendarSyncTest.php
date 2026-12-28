@@ -65,6 +65,29 @@ function sentEvent(string $key): GoogleCalendarEvent
     return GoogleCalendarEvent::query()->where('key', $key)->sole();
 }
 
+test('a series that repeats after completion has one pending event, which follows its date', function () {
+    calendarTask(['id' => 'series', 'date' => '2026-10-26', 'recurrence' => ['type' => 'daily', 'every' => 7, 'from' => 'completion']]);
+    $keys = fn () => GoogleCalendarEvent::query()->orderBy('date')->pluck('date', 'key')->all();
+
+    syncCalendar();
+    expect($keys())->toBe(['series:2026-10-26' => '2026-10-26']);
+
+    $done = calendarTask([
+        'series_id' => 'series', 'date' => '2026-10-26', 'occurrence_date' => '2026-10-26', 'done' => true, 'done_at' => '2026-10-28T10:00:00.000Z',
+    ]);
+    syncCalendar();
+    expect($keys())->toBe(['series:2026-10-26' => '2026-10-26', 'series:2026-11-04' => '2026-11-04']);
+
+    // Done on another day, then not done after all.
+    $done->update(['done_at' => '2026-10-29T10:00:00.000Z']);
+    syncCalendar();
+    expect($keys())->toBe(['series:2026-10-26' => '2026-10-26', 'series:2026-11-05' => '2026-11-05']);
+
+    $done->update(['done' => false, 'done_at' => null]);
+    syncCalendar();
+    expect($keys())->toBe(['series:2026-10-26' => '2026-10-26']);
+});
+
 test('an untimed task becomes an all-day event linking to it', function () {
     $task = calendarTask(['notes' => "Oat milk\nTwo bottles"]);
 

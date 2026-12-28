@@ -31,6 +31,11 @@ final class RecurrenceRule
 
         $end = $until === null ? [] : ['until' => $until];
         $type = $recurrence['type'] ?? null;
+        $countsFrom = $recurrence['from'] ?? null;
+
+        if ($countsFrom !== null && ($type !== 'daily' || $countsFrom !== 'completion')) {
+            throw new InvalidTaskChange('Only a daily rule can have "from", and its only value is "completion".');
+        }
 
         if ($type === 'daily') {
             $every = $recurrence['every'] ?? null;
@@ -39,7 +44,7 @@ final class RecurrenceRule
                 throw new InvalidTaskChange('A daily rule needs a number of days from 1 to '.TaskRecordRules::MAX_EVERY_DAYS.'.');
             }
 
-            return ['type' => 'daily', 'every' => $every, ...$end];
+            return ['type' => 'daily', 'every' => $every, ...($countsFrom === null ? [] : ['from' => 'completion']), ...$end];
         }
 
         if ($type === 'weekly') {
@@ -65,6 +70,17 @@ final class RecurrenceRule
         }
 
         return ['type' => 'monthly', 'day' => $day, ...$end];
+    }
+
+    /**
+     * Whether the rule counts from the day the task was done instead of the scheduled date. Its dates come from the
+     * series' rows ({@see TaskOccurrences::nextDate}), so {@see occursOn} and {@see firstDate} do not apply to it.
+     *
+     * @param  array<string, mixed>|null  $recurrence
+     */
+    public static function countsFromCompletion(?array $recurrence): bool
+    {
+        return ($recurrence['from'] ?? null) === 'completion';
     }
 
     /**
