@@ -103,6 +103,10 @@ export function TaskRepeatPicker() {
     const wholeSeries = recurring && !!series && isSeriesStart(task, series);
     const asksForScope = recurring && !!series && !wholeSeries;
 
+    // A task carried over past the end of its rule still shows that rule.
+    const unchanged =
+        draft !== null && sameRecurrence(draftToRecurrence(draft), current);
+
     const label = current
         ? t('task.repeatValue', { summary: summarizeRecurrence(current) })
         : t('task.repeat');
@@ -171,7 +175,7 @@ export function TaskRepeatPicker() {
                         draft={draft}
                         onChange={setDraft}
                     />
-                    <StartNote anchor={anchor} draft={draft} />
+                    {!unchanged && <StartNote anchor={anchor} draft={draft} />}
                     {wholeSeries && (
                         <p className="text-xs text-muted-foreground">
                             {draft.kind === 'never'
@@ -182,7 +186,9 @@ export function TaskRepeatPicker() {
                     <Button
                         type="button"
                         // A rule that ends before its first date is refused.
-                        disabled={!repeatsAtLeastOnce(draft, anchor)}
+                        disabled={
+                            !unchanged && !repeatsAtLeastOnce(draft, anchor)
+                        }
                         onClick={apply}
                     >
                         {t('task.apply')}
@@ -517,7 +523,12 @@ function NextNote({ rule }: { rule: Recurrence | null }) {
     const anchor = repeatAnchor(task, series, rule);
     const next = nextRepeat(task, series ?? null, exceptions, rule, today);
 
-    if (next === null || anchor === null || (rule.until ?? anchor) < anchor) {
+    if (
+        next === null ||
+        anchor === null ||
+        ((rule.until ?? anchor) < anchor &&
+            !sameRecurrence(rule, series?.recurrence ?? null))
+    ) {
         return null;
     }
 
@@ -536,7 +547,7 @@ function NextNote({ rule }: { rule: Recurrence | null }) {
     const date = formatLongDate(next.date);
 
     if (doneOn === null) {
-        return rule.from === undefined && !task.done
+        return rule.from === undefined && !(task.done && series)
             ? t('task.repeatNextScheduled', { date })
             : t('task.repeatNextDone', { date });
     }

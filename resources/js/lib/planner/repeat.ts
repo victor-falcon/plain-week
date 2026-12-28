@@ -207,7 +207,10 @@ export function sameRecurrence(
 
 /** What the picker says about the date after the task's (`nextRepeat`). */
 export type NextRepeat = {
-    /** The day the task is taken to be done; `null` when it does not matter. */
+    /**
+     * The day the task is taken to be done; `null` when it does not matter
+     * (it is done already, or the rule follows the scheduled date).
+     */
     doneOn: string | null;
     /** The next date; `null` when the rule ends before it. */
     date: string | null;
@@ -218,7 +221,8 @@ export type NextRepeat = {
  * it. Counting from completion, that depends on the day it is done: today, or
  * its own date when that is still to come. `exceptions` are all the rows of
  * its `series`; they matter while the rule stays as it is, since a changed
- * rule starts a new series on the item's date.
+ * rule starts a new series on the item's date. `null` when there is no single
+ * date to give.
  */
 export function nextRepeat(
     item: PlannerTask,
@@ -236,6 +240,21 @@ export function nextRepeat(
     const kept = series !== null && sameRecurrence(rule, series.recurrence);
     const rows = kept ? exceptions : [];
     const start = kept ? series.date : anchor;
+    // A task that gets its first rule is to do again.
+    const isDone = item.done && series !== null;
+
+    // What was done after it may go to the new series, or not: the scope is
+    // asked later.
+    if (
+        !kept &&
+        isDone &&
+        item.kind === 'exception' &&
+        exceptions.some(
+            (row) => (row.occurrence_date ?? '') > item.occurrenceDate,
+        )
+    ) {
+        return null;
+    }
 
     if (!countsFromCompletion(rule)) {
         const winners = winningExceptions(series?.id ?? '', rows);
@@ -264,7 +283,7 @@ export function nextRepeat(
         kept && item.kind !== 'task' && item.kind !== 'series'
             ? item.occurrenceDate
             : anchor;
-    const doneOn = item.done ? null : maxDateKey(item.date ?? today, today);
+    const doneOn = isDone ? null : maxDateKey(item.date ?? today, today);
     const seriesId = series?.id ?? item.id;
     const done: Task = {
         ...item,
@@ -286,6 +305,11 @@ export function nextRepeat(
         },
         [...rows.filter((row) => row.occurrence_date !== occurrenceDate), done],
     );
+
+    // The next one is in Someday.
+    if (next?.date === null) {
+        return null;
+    }
 
     return { doneOn, date: next?.date ?? null };
 }

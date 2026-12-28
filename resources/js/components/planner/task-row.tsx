@@ -1,6 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CircleCheck, GripVertical, Repeat } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import {
     CURSOR_ROW_CLASS,
     useCursorFocus,
@@ -35,6 +36,7 @@ import {
 } from '@/lib/planner/task-actions';
 import { TASK_COLOR_STYLES } from '@/lib/planner/task-colors';
 import { t } from '@/lib/i18n';
+import { isTouchPlanner } from '@/lib/platform';
 import { isRecurring } from '@/lib/recurrence/expand';
 import type { OccurrenceItem, PlannerTask } from '@/lib/recurrence/expand';
 import { cn } from '@/lib/utils';
@@ -410,7 +412,14 @@ export function ProjectedTaskRow({
                             label,
                             reason,
                         })}
-                        onClick={() => onOpen(task.pendingId)}
+                        onClick={() => {
+                            // No tooltip on touch: say why another day opens.
+                            if (isTouchPlanner()) {
+                                toast(reason);
+                            }
+
+                            onOpen(task.pendingId);
+                        }}
                         className={OPEN_BUTTON_CLASS}
                     >
                         <TaskLabelView

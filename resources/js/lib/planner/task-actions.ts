@@ -180,6 +180,7 @@ export function deleteWithUndo(
 
     return settle(
         deleteTask(id, { scope, undo }).then((deleted) => {
+            nextToasts.get(id)?.();
             toastWithUndo(t('planner.taskDeleted'), () =>
                 saveLocally(undoChanges(undo), {
                     error: t('planner.restoreTaskFailed'),

@@ -618,7 +618,7 @@ the dates that would follow it show as translucent rows (`ProjectedTaskRow` in `
 text is `text-foreground/70` and a colored pill is its color at 20 % (`projectedPill` in `task-colors.ts`), which keeps the
 text above 4.5:1 on every color, light and dark; fading the whole row would not. The row has no check, move button or menu
 and cannot be dragged. Its tooltip, and the end of its accessible name, say "Complete the previous one first", and a
-click or Enter opens the pending task's dialog. The keyboard cursor stops on it, but the keys that change a task do
+click or Enter opens the pending task's dialog (on a touch screen, which has no tooltips, a toast gives the reason). The keyboard cursor stops on it, but the keys that change a task do
 nothing there. A task dropped on it lands next to the real tasks around it, and `J` / `K` step over it.
 
 **Next date toast.** Completing the pending task of such a series, from the row, the dialog or the keyboard, says when it
@@ -654,7 +654,7 @@ The note under "Counting from" (`nextRepeat` in `lib/planner/repeat.ts`) is alwa
 | Task for today or overdue | "If you complete it today, the next one is on Mon, 18 Jan 2027."               | "The next one is on Sat, 9 Jan 2027, whenever you complete this one." |
 | Task in the future        | "If you complete it on Sun, 10 Jan 2027, the next one is on Sun, 31 Jan 2027." | The same                                                              |
 | The rule ends before it   | "If you complete it today, there is no next one: it ends on Tue, 5 Jan 2027."  | "There is no next one: it ends on Tue, 5 Jan 2027."                   |
-| The task is already done  | "The next one is on Mon, 18 Jan 2027."                                         | The same                                                              |
+| A done one of a series    | "The next one is on Mon, 18 Jan 2027."                                         | The same                                                              |
 
 A new rule or "Never" on an occurrence after the series' first one asks the scope ("Change repeat" / "Stop
 repeating"). "Only this task" takes it out of the series: with a rule it starts a new series of its own from its date

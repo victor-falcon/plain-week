@@ -354,4 +354,41 @@ describe('nextRepeat', () => {
             ),
         ).toEqual({ doneOn: null, date: '2027-01-10' });
     });
+
+    it('takes a done task without a series as still to do, like its new rule', () => {
+        const done = plain('2026-12-19', {
+            done: true,
+            done_at: '2026-12-20T12:00:00.000Z',
+        });
+
+        expect(nextRepeat(done, null, [], completion, NOW)).toEqual({
+            doneOn: NOW,
+            date: '2027-01-18',
+        });
+    });
+
+    it('gives no date when the next one is in Someday or depends on the scope', () => {
+        const done = exception('2026-12-07', {
+            done: true,
+            done_at: new Date('2026-12-07T12:00:00').toISOString(),
+        });
+        const someday = exception('2026-12-28', {
+            date: null,
+            someday_column: 0,
+        });
+        const kept = series('2026-12-07', completion);
+
+        expect(
+            nextRepeat(toItem(done), kept, [done, someday], completion, NOW),
+        ).toBeNull();
+        expect(
+            nextRepeat(
+                toItem(done),
+                kept,
+                [done, someday],
+                daily(10, { from: 'completion' }),
+                NOW,
+            ),
+        ).toBeNull();
+    });
 });
