@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-28
+
 ### Fixed
 
 - **A done task stays done when you make it repeat.** Giving it a repeat, or changing the one it has, no longer reopens
@@ -790,7 +792,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.15...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.16...HEAD
+[0.4.16]: https://github.com/victor-falcon/plain-week/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/victor-falcon/plain-week/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/victor-falcon/plain-week/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/victor-falcon/plain-week/compare/v0.4.12...v0.4.13
