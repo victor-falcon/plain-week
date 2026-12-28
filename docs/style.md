@@ -643,7 +643,8 @@ popover (320px, `align="end"`) holds a draft that "Apply" writes:
 The rule starts on the task's date (for an occurrence, its own date: the series is split there). If that date did not
 match the rule the task would vanish from its own day, so the picker opens with that weekday (weekly) and day of the
 month (monthly) chosen, and the weekday cannot be deselected. A monthly day other than the date's moves the task to
-the first matching date: the picker says "Starts on Sun, 1 Nov 2026." and the dialog follows the task there. A rule
+the first matching date: the picker says "Starts on Sun, 1 Nov 2026." and the dialog follows the task there (a done task
+stays done on its day, and so does the dialog). A rule
 that would end before its first date cannot be applied. A rule that counts from completion, old or new, starts where the
 task is shown, also for an occurrence that was moved.
 
@@ -654,7 +655,7 @@ The note under "Counting from" (`nextRepeat` in `lib/planner/repeat.ts`) is alwa
 | Task for today or overdue | "If you complete it today, the next one is on Mon, 18 Jan 2027."               | "The next one is on Sat, 9 Jan 2027, whenever you complete this one." |
 | Task in the future        | "If you complete it on Sun, 10 Jan 2027, the next one is on Sun, 31 Jan 2027." | The same                                                              |
 | The rule ends before it   | "If you complete it today, there is no next one: it ends on Tue, 5 Jan 2027."  | "There is no next one: it ends on Tue, 5 Jan 2027."                   |
-| A done one of a series    | "The next one is on Mon, 18 Jan 2027."                                         | The same                                                              |
+| A done task               | "The next one is on Mon, 18 Jan 2027."                                         | The same                                                              |
 
 A new rule or "Never" on an occurrence after the series' first one asks the scope ("Change repeat" / "Stop
 repeating"). "Only this task" takes it out of the series: with a rule it starts a new series of its own from its date

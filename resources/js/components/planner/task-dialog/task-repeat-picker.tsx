@@ -211,7 +211,8 @@ function repeatsAtLeastOnce(draft: RepeatDraft, anchor: string): boolean {
 
 /**
  * "Starts on Sun, 1 Nov 2026." when the rule skips the task's own day (a
- * monthly day other than the date's): the task moves to that first date.
+ * monthly day other than the date's): the task moves to that first date,
+ * unless it is done.
  */
 function StartNote({ anchor, draft }: { anchor: string; draft: RepeatDraft }) {
     const rule = draftToRecurrence(draft);

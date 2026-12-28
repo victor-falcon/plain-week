@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **A done task stays done when you make it repeat.** Giving it a repeat, or changing the one it has, no longer reopens
+  it. Counting from "Completion", the next one comes from the day you did it: a haircut done on 28 December, every 21
+  days, comes back on 18 January. AI agents get the same through the MCP server.
+
 ## [0.4.15] - 2026-12-28
 
 ### Added
