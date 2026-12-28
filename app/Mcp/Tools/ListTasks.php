@@ -18,7 +18,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list_tasks')]
-#[Description('The planner from `from` to `to` (inclusive calendar dates in the user\'s time zone, at most 92 days): every day with its tasks in the order the planner shows them (timed tasks first by time, then the rest in their manual order). Done tasks are included (`done: true`), and so are the occurrences of recurring tasks: a generated occurrence has `kind: "occurrence"` and the id `<series id>:<YYYY-MM-DD>`; one that was changed has `kind: "exception"` and its own id. Someday tasks are not listed here: use `list_someday`.')]
+#[Description('The planner from `from` to `to` (inclusive calendar dates in the user\'s time zone, at most 92 days): every day with its tasks in the order the planner shows them (timed tasks first by time, then the rest in their manual order). Done tasks are included (`done: true`), and so are the occurrences of recurring tasks: a generated occurrence has `kind: "occurrence"` and the id `<series id>:<YYYY-MM-DD>`; one that was changed has `kind: "exception"` and its own id. A task that repeats some days after it is done shows only its pending occurrence, never the later ones. Someday tasks are not listed here: use `list_someday`.')]
 #[IsReadOnly]
 #[IsIdempotent]
 #[IsOpenWorld(false)]

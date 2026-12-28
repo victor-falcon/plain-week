@@ -35,6 +35,7 @@ use Laravel\Mcp\Server\Attributes\Name;
     - Call `get_profile` first: it gives the user's time zone and today's date there. Every date you read or write is a calendar date (`YYYY-MM-DD`) in that time zone, never UTC; "today", "tomorrow" and "this week" mean the user's. Weeks start on Monday.
     - Tasks have UUID ids. A task with a `null` date is in Someday.
     - A recurring task is a series. Each of its dates is an occurrence with the id `<series id>:<YYYY-MM-DD>` (the occurrence's original date). Use the occurrence id to change one date only, and the series id to change the whole series. An occurrence that was edited or moved gets its own task id.
+    - A daily rule with `from: "completion"` repeats N days after the task was done, so only one occurrence is pending at a time: it stays on its date until done, and the next one appears once it is. `get_task` on the series gives it as `pending`; ids for later dates do not work.
     - Times are `HH:mm` (24 h) in the user's time zone; a task without a time is an all-day task.
     - Read with `list_tasks` (a range of days), `list_someday`, `get_task` and `search_tasks`. Each write tool returns the tasks it changed with their ids; prefer them over listing again.
     - A day's order matters: use `before_id` / `after_id` (ids of tasks in the target list) to place a task, otherwise it goes to the end.

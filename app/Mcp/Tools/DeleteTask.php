@@ -8,7 +8,6 @@ use App\Mcp\Support\TaskOutput;
 use App\Mcp\Support\WriteResult;
 use App\Tasks\ItemKind;
 use App\Tasks\Scope;
-use App\Tasks\TaskNotFound;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -34,7 +33,7 @@ class DeleteTask extends WriteTool
     {
         $validated = $request->validate(['id' => ['required', 'string'], ...Schemas::scopeRules()]);
         $scope = Schemas::scopeFrom($validated, Scope::This);
-        $item = $planner->tasks->findTask($validated['id']) ?? throw TaskNotFound::withId($validated['id']);
+        $item = $planner->tasks->getTask($validated['id']);
         $row = $planner->tasks->deleteTask($validated['id'], $scope);
         $text = TaskOutput::quote($item->task['text']);
         $ended = $item->belongsToSeries() && $scope === Scope::Future;

@@ -53,13 +53,14 @@ final class TaskRecordRules
             // tasks; PushTasks refuses their writes to a series or an exception. Cross-field invariants are in
             // violations().
             "{$p}recurrence" => [
-                "present_with:{$p}series_id,{$p}occurrence_date", 'nullable', 'array:type,every,weekdays,day,until', 'required_array_keys:type',
+                "present_with:{$p}series_id,{$p}occurrence_date", 'nullable', 'array:type,every,from,weekdays,day,until', 'required_array_keys:type',
             ],
             "{$p}recurrence.type" => ["required_with:{$p}recurrence", 'string', 'in:daily,weekly,monthly'],
             "{$p}recurrence.every" => [
                 "required_if:{$p}recurrence.type,daily", "prohibited_unless:{$p}recurrence.type,daily",
                 'integer:strict', 'between:1,'.self::MAX_EVERY_DAYS,
             ],
+            "{$p}recurrence.from" => ['sometimes', 'required', 'in:completion', "prohibited_unless:{$p}recurrence.type,daily"],
             "{$p}recurrence.weekdays" => [
                 "required_if:{$p}recurrence.type,weekly", "prohibited_unless:{$p}recurrence.type,weekly", 'list',
                 'min:1', 'max:7',
@@ -98,7 +99,7 @@ final class TaskRecordRules
             return [];
         }
 
-        /** @var array{type: string, every?: int, weekdays?: list<int>, day?: int, until?: string|null}|null $recurrence */
+        /** @var array{type: string, every?: int, from?: 'completion', weekdays?: list<int>, day?: int, until?: string|null}|null $recurrence */
         $recurrence = $record['recurrence'] ?? null;
         $seriesId = $record['series_id'] ?? null;
         $occurrenceDate = $record['occurrence_date'] ?? null;

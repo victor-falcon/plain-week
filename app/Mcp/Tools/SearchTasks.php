@@ -8,6 +8,7 @@ use App\Mcp\Support\TaskOutput;
 use App\Models\Task;
 use App\Tasks\ItemKind;
 use App\Tasks\PlannerItem;
+use App\Tasks\RecurrenceRule;
 use App\Tasks\TaskOccurrences;
 use App\Tasks\TaskOrder;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -65,7 +66,7 @@ class SearchTasks extends ReadTool
 
         $matches = self::liveItems($planner)
             ->filter(fn (PlannerItem $item) => self::contains($item, $query))
-            ->filter(fn (PlannerItem $item) => self::inRange($item, $from, $to))
+            ->filter(fn (PlannerItem $item) => self::inRange($item, $from, $to, $planner))
             ->filter(fn (PlannerItem $item) => ! isset($validated['done']) || $item->task['done'] === (bool) $validated['done'])
             ->filter(fn (PlannerItem $item) => ! isset($validated['color']) || $item->task['color'] === $validated['color'])
             ->filter(fn (PlannerItem $item) => ! isset($validated['recurring']) || $item->isRecurring() === (bool) $validated['recurring'])
@@ -117,19 +118,21 @@ class SearchTasks extends ReadTool
         return false;
     }
 
-    private static function inRange(PlannerItem $item, ?string $from, ?string $to): bool
+    private static function inRange(PlannerItem $item, ?string $from, ?string $to, Planner $planner): bool
     {
         if ($from === null && $to === null) {
             return true;
         }
 
-        $date = $item->task['date'];
+        $completion = $item->kind === ItemKind::Series && RecurrenceRule::countsFromCompletion($item->task['recurrence']);
+        // A series that repeats from completion is where its pending occurrence is.
+        $date = $completion ? $planner->tasks->queries()->pending($item->id())?->task['date'] : $item->task['date'];
 
         if ($date === null) {
             return false;
         }
 
-        if ($item->kind === ItemKind::Series) {
+        if ($item->kind === ItemKind::Series && ! $completion) {
             $until = $item->task['recurrence']['until'] ?? null;
 
             return ($to === null || $date <= $to) && ($from === null || $until === null || $until >= $from);

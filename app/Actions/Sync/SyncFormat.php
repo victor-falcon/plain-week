@@ -27,6 +27,11 @@ enum SyncFormat: int
     case Labels = 3;
 
     /**
+     * Clients that also understand daily rules that count from completion (`from`).
+     */
+    case CompletionRules = 4;
+
+    /**
      * The format of a request: a missing or malformed header means a legacy client, a higher one the newest known.
      */
     public static function fromRequest(Request $request): self
@@ -48,6 +53,11 @@ enum SyncFormat: int
     public function understandsLabels(): bool
     {
         return $this->value >= self::Labels->value;
+    }
+
+    public function understandsCompletionRules(): bool
+    {
+        return $this->value >= self::CompletionRules->value;
     }
 
     private static function newest(): self

@@ -8,7 +8,6 @@ use App\Mcp\Support\TaskOutput;
 use App\Mcp\Support\WriteResult;
 use App\Tasks\InvalidTaskChange;
 use App\Tasks\Scope;
-use App\Tasks\TaskNotFound;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -55,7 +54,7 @@ class UpdateTask extends WriteTool
         }
 
         $scope = Schemas::scopeFrom($validated, Scope::This);
-        $before = $planner->tasks->findTask($validated['id']) ?? throw TaskNotFound::withId($validated['id']);
+        $before = $planner->tasks->getTask($validated['id']);
 
         if (array_key_exists('done', $patch) && $scope === Scope::Future && $before->belongsToSeries()) {
             throw new InvalidTaskChange('`done` applies to one occurrence at a time: use scope "this" to mark it, and update the other fields separately.');

@@ -74,6 +74,31 @@ final class TaskRepository
     }
 
     /**
+     * A live item by id (occurrence ids included). A date of a series that repeats from completion other than its
+     * pending one is refused with a message that names the pending item.
+     *
+     * @throws TaskDomainException
+     */
+    public function getTask(string $id): PlannerItem
+    {
+        $item = $this->queries->find($id);
+
+        if ($item !== null) {
+            return $item;
+        }
+
+        $occurrence = PlannerItem::parseOccurrenceId($id);
+        $pending = $occurrence === null ? null : $this->queries->pending($occurrence['seriesId']);
+
+        if ($occurrence === null || $pending === null || $this->queries->exception($occurrence['seriesId'], $occurrence['date']) !== null) {
+            throw TaskNotFound::withId($id);
+        }
+
+        throw new InvalidTaskChange("There is no task on {$occurrence['date']} yet: this task repeats some days after it is done, "
+            ."so only its pending occurrence exists. Use {$pending->id()} (".($pending->task['date'] ?? 'in Someday').').');
+    }
+
+    /**
      * Live items of a day in position order (occurrences included), or of the Someday list (`$date` null, archived
      * tasks included). For picking neighbours.
      *
@@ -169,19 +194,21 @@ final class TaskRepository
 
     /**
      * Soft-deletes (a tombstone that syncs). On an occurrence, scope `this` writes a deleted exception and `future`
-     * ends the series the day before (deleting it with its exceptions when it starts that day). A series row is
-     * deleted with all its exceptions. Returns the tombstone, or the ended series for `future`.
+     * ends the series the day before (deleting it with its exceptions when it starts that day; one that repeats from
+     * completion keeps what was done, see {@see endKeepingDone}). A series row is deleted with all its exceptions. Returns the tombstone, or the ended series for `future`.
      *
      * @return TaskRecord
      */
     public function deleteTask(string $id, Scope $scope = Scope::This): array
     {
         return $this->write(function () use ($id, $scope) {
-            $item = $this->getLive($id);
+            $item = $this->getTask($id);
             $series = $this->liveSeriesOf($item);
 
             if ($series !== null && $scope === Scope::Future) {
-                [$rows] = $this->splitSeries($series, (string) $item->occurrenceDate(), null);
+                [$rows] = RecurrenceRule::countsFromCompletion($series['recurrence'])
+                    ? [[...($item->kind === ItemKind::Exception ? [$this->tombstone($item->task)] : []), ...$this->endKeepingDone($series, $item)]]
+                    : $this->splitSeries($series, (string) $item->occurrenceDate(), null);
                 // The last row is the ended or deleted series.
                 $last = end($rows) ?: throw new LogicException('A split always writes the series.');
 
@@ -234,7 +261,7 @@ final class TaskRepository
     public function moveTask(string $id, ?string $date, ?string $beforeId = null, ?string $afterId = null): PlannerItem
     {
         return $this->write(function () use ($id, $date, $beforeId, $afterId) {
-            $item = $this->getLive($id);
+            $item = $this->getTask($id);
 
             if ($item->kind === ItemKind::Series) {
                 throw new InvalidTaskChange('Move an occurrence, not its series.');
@@ -257,7 +284,7 @@ final class TaskRepository
     public function duplicateTask(string $id): array
     {
         return $this->write(function () use ($id) {
-            $item = $this->getLive($id);
+            $item = $this->getTask($id);
             $siblings = $this->queries->listIn($item->task['date']);
             $index = array_search($item->id(), array_map(fn (PlannerItem $sibling) => $sibling->id(), $siblings), true);
             $next = $index === false ? ($siblings[0] ?? null) : ($siblings[$index + 1] ?? null);
@@ -283,6 +310,10 @@ final class TaskRepository
      *   plain task. Scope `this`: this item leaves the series, which keeps going with a deleted exception hiding its
      *   date; with a rule it starts a new, independent series on that date, with null it becomes a plain task.
      *
+     * When the old or the new rule counts from completion, what was done is kept as history and the new series starts
+     * where the item is shown ({@see succeedKeepingDone}). On the series row of such a rule that has a history, null or
+     * a rule of another kind applies to its pending item, `future`.
+     *
      * Returns what now stands for the item: its occurrence on the anchor date when the rule produces one, else the
      * series row, or the plain task.
      *
@@ -291,11 +322,43 @@ final class TaskRepository
     public function setRecurrence(string $id, ?array $recurrence, Scope $scope = Scope::Future): PlannerItem
     {
         return $this->write(function () use ($id, $recurrence, $scope) {
-            $item = $this->getLive($id);
+            $item = $this->getTask($id);
+            $toCompletion = RecurrenceRule::countsFromCompletion($recurrence);
+
+            if ($item->kind === ItemKind::Series
+                && RecurrenceRule::countsFromCompletion($item->task['recurrence'])
+                && ! $toCompletion
+                && $this->queries->exceptions($item->id()) !== []) {
+                $item = $this->queries->pending($item->id())
+                    ?? throw new InvalidTaskChange('This recurring task has ended: nothing is pending. Extend its rule or create a new task.');
+                $scope = Scope::Future;
+            }
+
             $series = $this->liveSeriesOf($item);
 
             if ($series !== null) {
                 $from = (string) $item->occurrenceDate();
+                $fromCompletion = RecurrenceRule::countsFromCompletion($series['recurrence']);
+
+                if ($recurrence !== null && ($fromCompletion || $toCompletion)) {
+                    $anchor = $item->task['date'] ?? $from;
+                    $rule = RecurrenceRule::normalize($recurrence, $anchor);
+
+                    $own = $this->newSeries($item->task, $anchor, $rule);
+
+                    if ($scope === Scope::Future) {
+                        return $this->succeedKeepingDone($series, $item, $item->task, $own);
+                    }
+
+                    [$row, $result] = $this->handOver($item, $item->task, $own);
+
+                    return [
+                        $row === null && $item->kind === ItemKind::Exception
+                            ? [$this->tombstone($item->task), $own]
+                            : [$this->hiddenOccurrence($item), $own, ...($row === null ? [] : [$row])],
+                        $result,
+                    ];
+                }
 
                 if ($recurrence !== null) {
                     $rule = RecurrenceRule::normalize($recurrence, $from);
@@ -318,10 +381,12 @@ final class TaskRepository
 
                 if ($scope === Scope::This) {
                     // A deleted exception keeps the occurrence from coming back.
-                    return [[$plain, $this->tombstone($this->materialize($series, $from))], PlannerItem::fromRow($plain)];
+                    return [[$plain, $this->hiddenOccurrence($item)], PlannerItem::fromRow($plain)];
                 }
 
-                [$rows] = $this->splitSeries($series, $from, null, $item->id());
+                [$rows] = $fromCompletion
+                    ? [$this->endKeepingDone($series, $item)]
+                    : $this->splitSeries($series, $from, null, $item->id());
 
                 return [[...$rows, $plain], PlannerItem::fromRow($plain)];
             }
@@ -364,7 +429,8 @@ final class TaskRepository
 
     /**
      * Moves every unfinished plain task dated before `$today` to `$today`, after the tasks already there (occurrences
-     * included), oldest day first and in each day's order. Recurring tasks never move. Returns how many moved.
+     * included), oldest day first and in each day's order. Of recurring tasks only the overdue pending item of a series
+     * that repeats from completion moves, as its exception row. Returns how many moved.
      * (The client also skips untouched demo tasks; those are never synced, so the server has none.)
      */
     public function carryOverTasks(string $today): int
@@ -372,7 +438,7 @@ final class TaskRepository
         $today = (string) $this->checkedDate($today);
 
         return $this->write(function () use ($today) {
-            $past = Task::query()
+            $plain = Task::query()
                 ->where('user_id', $this->user->id)
                 ->where('date', '<', $today)
                 ->whereNull('deleted_at')
@@ -381,9 +447,9 @@ final class TaskRepository
                 ->whereNull('series_id')
                 ->get()
                 ->map(fn (Task $task) => $task->toRecord())
-                ->filter(fn (array $task) => self::isCarriedOver($task, $today))
-                ->sort(TaskOrder::compareCarryOverOrder(...))
-                ->values();
+                ->filter(fn (array $task) => self::isCarriedOver($task, $today));
+            $past = [...$plain, ...$this->overduePending($today)];
+            usort($past, TaskOrder::compareCarryOverOrder(...));
             $todays = $this->queries->listIn($today);
             $after = $todays === [] ? null : $todays[array_key_last($todays)]->task['position'];
             $rows = [];
@@ -398,8 +464,8 @@ final class TaskRepository
     }
 
     /**
-     * Whether "Move unfinished tasks to today" moves `$task` (the client's `isCarriedOver`): a live, unfinished,
-     * plain task dated before `$today`.
+     * Whether "Move unfinished tasks to today" moves the row `$task` for being a live, unfinished, plain task dated
+     * before `$today` (the client's `isCarriedOver`).
      *
      * @param  TaskRecord  $task
      */
@@ -414,13 +480,40 @@ final class TaskRepository
     }
 
     /**
+     * The exception rows (new ones for generated occurrences) of the items pending before `$today` in the series that
+     * repeat from completion.
+     *
+     * @return list<TaskRecord>
+     */
+    private function overduePending(string $today): array
+    {
+        $rows = [];
+        $series = Task::query()
+            ->where('user_id', $this->user->id)
+            ->whereNotNull('recurrence')
+            ->whereNull('deleted_at')
+            ->get()
+            ->filter(TaskOccurrences::countsFromCompletion(...));
+
+        foreach ($series as $task) {
+            $item = $this->queries->pending($task->id);
+
+            if ($item !== null && $item->task['date'] !== null && $item->task['date'] < $today) {
+                $rows[] = $this->rowOf($item);
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * Gives an occurrence its exception row, unchanged (the series' content on its date), and returns it; any other
      * item is returned as is. For callers that need a row id for what is on screen.
      */
     public function materializeOccurrence(string $id): PlannerItem
     {
         return $this->write(function () use ($id) {
-            $item = $this->getLive($id);
+            $item = $this->getTask($id);
 
             if ($item->kind !== ItemKind::Occurrence) {
                 return [[], $item];
@@ -524,14 +617,27 @@ final class TaskRepository
     private function edit(string $id, Closure $change, Scope $scope): PlannerItem
     {
         return $this->write(function () use ($id, $change, $scope) {
-            $item = $this->getLive($id);
+            $item = $this->getTask($id);
             $patch = $change($item);
             $series = $this->liveSeriesOf($item);
 
             if ($series !== null && $scope === Scope::Future) {
                 $from = (string) $item->occurrenceDate();
                 $content = $this->patched($item->task, self::seriesPatch($patch));
-                [$rows, $successor] = $this->splitSeries($series, $from, $this->newSeries($content, $from, self::ruleOf($series)));
+                $rule = self::ruleOf($series);
+
+                if (RecurrenceRule::countsFromCompletion($rule)) {
+                    $anchor = $item->task['date'] ?? $from;
+
+                    // An overdue item can sit after the end of its series.
+                    if (isset($rule['until'])) {
+                        $rule['until'] = max($rule['until'], $anchor);
+                    }
+
+                    return $this->succeedKeepingDone($series, $item, $content, $this->newSeries($content, $anchor, $rule));
+                }
+
+                [$rows, $successor] = $this->splitSeries($series, $from, $this->newSeries($content, $from, $rule));
 
                 return [$rows, $this->representative($successor ?? throw new LogicException('A split with a replacement has a successor.'), $from)];
             }
@@ -544,11 +650,6 @@ final class TaskRepository
 
             return [[$row], PlannerItem::fromRow($row)];
         });
-    }
-
-    private function getLive(string $id): PlannerItem
-    {
-        return $this->queries->find($id) ?? throw TaskNotFound::withId($id);
     }
 
     /**
@@ -825,6 +926,148 @@ final class TaskRepository
         ];
 
         return [[...$rows, $ended, ...($replacement === null ? [] : [$replacement])], $replacement];
+    }
+
+    /**
+     * "This and all future" when the old or the new rule counts from completion: `$heir`, a new series row anchored where
+     * `$item` is shown, takes over from `$series` with `$content`, and what was done is kept. An item that is done (or
+     * in Someday) becomes the heir's exception on its anchor, so the next date follows from it. The old row takes the
+     * heir's place (same id) only when it has no exceptions, since those would count for the heir's dates.
+     *
+     * @param  TaskRecord  $series
+     * @param  TaskRecord  $content
+     * @param  TaskRecord  $heir
+     * @return array{0: list<TaskRecord>, 1: PlannerItem} The rows to write and what now stands for the item.
+     */
+    private function succeedKeepingDone(array $series, PlannerItem $item, array $content, array $heir): array
+    {
+        $startsHere = RecurrenceRule::countsFromCompletion($series['recurrence'])
+            || RecurrenceRule::startsSeries(self::ruleOf($series), (string) $series['date'], (string) $item->occurrenceDate());
+
+        if ($startsHere && $this->queries->exceptions($series['id']) === []) {
+            $heir = [
+                ...$heir,
+                'id' => $series['id'],
+                'created_at' => $series['created_at'],
+                'updated_at' => $this->nextTimestamp($series['updated_at']),
+            ];
+
+            return [[$heir], $this->representative($heir, (string) $heir['date'])];
+        }
+
+        [$row, $result] = $this->handOver($item, $content, $heir);
+
+        if ($row === null && $item->kind === ItemKind::Exception) {
+            $row = $this->tombstone($item->task);
+        }
+
+        $rows = $this->endKeepingDone($series, $item, $item->task['done'] ? $heir : null);
+
+        return [[...$rows, $heir, ...($row === null ? [] : [$row])], $result];
+    }
+
+    /**
+     * The row of an item that is done or in Someday as the exception of the new series `$heir` on its anchor, with
+     * `$content`, and the item that shows it. For any other item, no row: the heir's first occurrence stands for it.
+     *
+     * @param  TaskRecord  $content
+     * @param  TaskRecord  $heir
+     * @return array{0: TaskRecord|null, 1: PlannerItem}
+     */
+    private function handOver(PlannerItem $item, array $content, array $heir): array
+    {
+        if ($item->kind !== ItemKind::Exception || (! $item->task['done'] && $item->task['date'] !== null)) {
+            return [null, $this->representative($heir, (string) $heir['date'])];
+        }
+
+        $row = [
+            ...$content,
+            'series_id' => $heir['id'],
+            'occurrence_date' => $heir['date'],
+            'updated_at' => $this->nextTimestamp($item->task['updated_at']),
+        ];
+
+        return [$row, PlannerItem::fromRow($row)];
+    }
+
+    /**
+     * Ends `$series` at `$item` keeping its done exceptions (those after the item move to `$heir` when given). Its
+     * undone ones are deleted, so nothing stays pending. The row of `$item` itself is left to the caller. A series that
+     * repeats from completion ends on its own date, the earliest `until` allowed, so that a later change to its history
+     * does not bring it back; it is deleted when no exception is left.
+     *
+     * @param  TaskRecord  $series
+     * @param  TaskRecord|null  $heir
+     * @return non-empty-list<TaskRecord> The series row is the last one.
+     */
+    private function endKeepingDone(array $series, PlannerItem $item, ?array $heir = null): array
+    {
+        $recurrence = self::ruleOf($series);
+        $fromCompletion = RecurrenceRule::countsFromCompletion($recurrence);
+        $from = (string) $item->occurrenceDate();
+        $exceptions = $this->queries->exceptions($series['id'], $fromCompletion ? '0000-01-01' : $from);
+        $byDate = [];
+
+        foreach ($exceptions as $row) {
+            $byDate[(string) $row['occurrence_date']][] = $row;
+        }
+
+        ksort($byDate);
+        $taken = $heir === null ? [] : [(string) $heir['date'] => true];
+        $kept = false;
+        $rows = [];
+
+        foreach ($byDate as $date => $duplicates) {
+            $winner = TaskImport::winningException($duplicates);
+            $leaves = $winner['id'] === $item->id();
+
+            if (! $leaves && $winner['deleted_at'] === null) {
+                if (! $winner['done']) {
+                    $rows[] = $this->tombstone($winner);
+                } elseif ($heir !== null && $date > $from) {
+                    while (isset($taken[$date])) {
+                        $date = RecurrenceRule::addDays($date, 1);
+                    }
+
+                    $taken[$date] = true;
+                    $rows[] = [
+                        ...$winner,
+                        'series_id' => $heir['id'],
+                        'occurrence_date' => $date,
+                        'updated_at' => $this->nextTimestamp($winner['updated_at']),
+                    ];
+                    $leaves = true;
+                } else {
+                    $kept = true;
+                }
+            }
+
+            // Without the winner, a losing duplicate would show up in its place.
+            foreach ($leaves ? $duplicates : [] as $row) {
+                if ($row['id'] !== $winner['id'] && $row['deleted_at'] === null) {
+                    $rows[] = $this->tombstone($row);
+                }
+            }
+        }
+
+        $ended = $fromCompletion ? $kept : ! RecurrenceRule::startsSeries($recurrence, (string) $series['date'], $from);
+
+        return [...$rows, $ended ? [
+            ...$series,
+            'recurrence' => [...$recurrence, 'until' => $fromCompletion ? (string) $series['date'] : RecurrenceRule::addDays($from, -1)],
+            'updated_at' => $this->nextTimestamp($series['updated_at']),
+        ] : $this->tombstone($series)];
+    }
+
+    /**
+     * A new deleted exception that keeps the occurrence of an item that leaves its series hidden. It is as done as the
+     * item, which a series that repeats from completion counts from.
+     *
+     * @return TaskRecord
+     */
+    private function hiddenOccurrence(PlannerItem $item): array
+    {
+        return $this->tombstone($this->fresh($item->task));
     }
 
     /**

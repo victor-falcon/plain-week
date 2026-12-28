@@ -180,6 +180,17 @@ describe('morning notifications', function () {
         ]);
     });
 
+    test('a series that repeats after completion notifies its pending day only', function () {
+        notifiedTask(['id' => 'series', 'date' => '2026-10-20', 'recurrence' => ['type' => 'daily', 'every' => 7, 'from' => 'completion']]);
+        sendNotificationsAt('2026-10-27 08:00:00');
+        expect($this->sender->messages())->toBe([]);
+
+        notifiedTask(['series_id' => 'series', 'date' => '2026-10-20', 'occurrence_date' => '2026-10-20', 'done' => true, 'done_at' => '2026-10-21T10:00:00.000Z']);
+        sendNotificationsAt('2026-10-28 08:00:00');
+        expect($this->sender->messages())->toHaveCount(1)
+            ->and($this->sender->messages()[0]['url'])->toBe('/?task=series%3A2026-10-28');
+    });
+
     test('skips an occurrence marked done (an exception row)', function () {
         notifiedTask(['id' => 'series', 'date' => '2026-10-12', 'recurrence' => ['type' => 'daily', 'every' => 1]]);
         notifiedTask(['id' => 'done', 'series_id' => 'series', 'occurrence_date' => '2026-10-27', 'done' => true]);

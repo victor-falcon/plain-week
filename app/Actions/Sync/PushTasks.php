@@ -6,6 +6,7 @@ use App\Billing\FreeTier;
 use App\Models\Task;
 use App\Models\TaskLabel;
 use App\Models\User;
+use App\Tasks\RecurrenceRule;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -16,8 +17,8 @@ class PushTasks
      *
      * Records whose id belongs to another user are rejected, and so are records without the recurrence keys (clients
      * from before v0.0.2) for a stored series or exception, and records from clients that do not understand daily
-     * rules (v0.0.3 and older) for a stored daily series: those clients cannot represent them. Records older than
-     * the stored row are skipped silently (they are neither applied nor rejected). Every applied record gets a fresh, globally increasing version.
+     * rules (v0.0.3 and older) for a stored daily series, and records from clients before format 4 for a stored series
+     * that repeats from completion: those clients cannot represent them. Records older than the stored row are skipped silently (they are neither applied nor rejected). Every applied record gets a fresh, globally increasing version.
      *
      * Label records ({@see TaskLabel}) follow the same last-write-wins rule, keyed by the user and the color, and take
      * their versions from the same block. They are not reported in `applied` (which lists task ids).
@@ -195,6 +196,10 @@ class PushTasks
     {
         if (! array_key_exists('recurrence', $record)) {
             return $task->recurrence !== null || $task->series_id !== null;
+        }
+
+        if (! $format->understandsCompletionRules() && RecurrenceRule::countsFromCompletion($task->recurrence)) {
+            return true;
         }
 
         return ! $format->understandsDailyRules() && ($task->recurrence['type'] ?? null) === 'daily';

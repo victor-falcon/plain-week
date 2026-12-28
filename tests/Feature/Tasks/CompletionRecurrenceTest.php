@@ -1,0 +1,325 @@
+<?php
+
+use App\Models\Task;
+use App\Models\User;
+use App\Tasks\InvalidTaskChange;
+use App\Tasks\ItemKind;
+use App\Tasks\Occurrence;
+use App\Tasks\Scope;
+use App\Tasks\TaskOccurrences;
+use App\Tasks\TaskRepository;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+// Repeat after completion. The derivation cases have the same names as the client's, so both sides agree; where the
+// client also shows projections ("ghosts"), the server returns the pending occurrence only.
+
+uses(RefreshDatabase::class);
+
+const HAIRCUT = ['type' => 'daily', 'every' => 21, 'from' => 'completion'];
+
+beforeEach(function () {
+    $this->user = User::factory()->create(['timezone' => 'Europe/Madrid']);
+    $this->tasks = TaskRepository::for($this->user);
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 12:00:00', 'UTC'));
+});
+
+/**
+ * A series on 2026-12-19, every 21 days after done unless told otherwise.
+ *
+ * @param  array<string, mixed>  $rule
+ * @param  array<string, mixed>  $overrides
+ */
+function haircut(array $rule = [], array $overrides = []): Task
+{
+    return Task::factory()->for(test()->user)->create([
+        'id' => '01900000-0000-7000-8000-000000000001', 'text' => 'Haircut', 'date' => '2026-12-19',
+        'recurrence' => [...HAIRCUT, ...$rule], ...$overrides,
+    ]);
+}
+
+/**
+ * An exception row of the series; `$doneAt` marks it done then.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function cut(Task $series, string $occurrenceDate, ?string $doneAt = null, array $overrides = []): Task
+{
+    return Task::factory()->for(test()->user)->create([
+        'text' => 'Haircut', 'date' => $occurrenceDate, 'series_id' => $series->id, 'occurrence_date' => $occurrenceDate,
+        'done' => $doneAt !== null, 'done_at' => $doneAt, 'updated_at' => '2026-12-20T10:00:00.000Z', ...$overrides,
+    ]);
+}
+
+/**
+ * The undone items the planner has from 2026-12-01 to a year later, as dates.
+ *
+ * @return list<string>
+ */
+function pendingDates(): array
+{
+    return array_values(app(TaskOccurrences::class)
+        ->forUser(test()->user, CarbonImmutable::parse('2026-12-01'), CarbonImmutable::parse('2027-12-01'))
+        ->reject(fn (Occurrence $item) => $item->done)
+        ->map(fn (Occurrence $item) => $item->date)
+        ->all());
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function stored(string $id): array
+{
+    return Task::query()->findOrFail($id)->toRecord();
+}
+
+describe('derivation', function () {
+    test('scheduled series unchanged', function () {
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 21, 'until' => '2027-02-01']]);
+        cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z');
+
+        expect(pendingDates())->toBe(['2027-01-09', '2027-01-30']);
+    });
+
+    test('first pending = series.date', function () {
+        haircut();
+
+        expect(pendingDates())->toBe(['2026-12-19']);
+    });
+
+    test('completed late -> done day + N', function () {
+        cut(haircut(), '2026-12-19', '2026-12-28T10:00:00.000Z');
+
+        expect(pendingDates())->toBe(['2027-01-18']);
+    });
+
+    test('completed early -> done day + N', function () {
+        cut(haircut(), '2026-12-19', '2026-12-15T10:00:00.000Z');
+
+        expect(pendingDates())->toBe(['2027-01-05']);
+    });
+
+    test('completed twice in one day with N=1', function () {
+        $series = haircut(['every' => 1]);
+        cut($series, '2026-12-19', '2026-12-19T09:00:00.000Z');
+        cut($series, '2026-12-20', '2026-12-19T10:00:00.000Z');
+
+        expect(pendingDates())->toBe(['2026-12-21']);
+    });
+
+    test('un-complete', function () {
+        $series = haircut();
+        $done = $this->tasks->updateTask("{$series->id}:2026-12-19", ['done' => true]);
+        expect(pendingDates())->toBe(['2027-01-18']);
+
+        $this->tasks->toggleDone($done->id());
+        expect(pendingDates())->toBe(['2026-12-19'])->and(Task::count())->toBe(2);
+    });
+
+    test('skipped (deleted) occurrence', function () {
+        $series = haircut();
+        $this->tasks->deleteTask("{$series->id}:2026-12-19");
+
+        expect(pendingDates())->toBe(['2027-01-09']);
+    });
+
+    test('a done occurrence deleted later still counts from the day it was done', function () {
+        cut(haircut(), '2026-12-19', '2026-12-28T10:00:00.000Z', ['deleted_at' => '2026-12-29T10:00:00.000Z']);
+
+        expect(pendingDates())->toBe(['2027-01-18']);
+    });
+
+    test('moved pending', function () {
+        $series = haircut();
+        $this->tasks->moveTask("{$series->id}:2026-12-19", '2026-12-30');
+
+        expect(pendingDates())->toBe(['2026-12-30']);
+    });
+
+    test('pending in Someday', function () {
+        $series = haircut();
+        $moved = $this->tasks->moveTask("{$series->id}:2026-12-19", null);
+
+        expect(pendingDates())->toBe([])
+            ->and($this->tasks->queries()->pending($series->id)->id())->toBe($moved->id());
+    });
+
+    test('several undone exceptions', function () {
+        $series = haircut();
+        cut($series, '2027-01-18', overrides: ['date' => '2027-01-20']);
+        $first = cut($series, '2026-12-19');
+
+        expect(pendingDates())->toBe(['2026-12-19', '2027-01-20'])
+            ->and($this->tasks->queries()->pending($series->id)->id())->toBe($first->id);
+    });
+
+    test('until before next', function () {
+        cut(haircut(['until' => '2027-01-17']), '2026-12-19', '2026-12-28T10:00:00.000Z');
+
+        expect(pendingDates())->toBe([]);
+    });
+
+    test('overdue pending and N=1: only the pending occurrence, no ghosts', function () {
+        haircut(['every' => 1]);
+
+        expect(pendingDates())->toBe(['2026-12-19']);
+    });
+
+    test('duplicate exceptions', function () {
+        $series = haircut();
+        cut($series, '2026-12-19');
+        cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z', ['updated_at' => '2026-12-28T10:00:00.000Z']);
+
+        expect(pendingDates())->toBe(['2027-01-18']);
+    });
+
+    test('done_at near midnight in a non-UTC zone', function () {
+        // 00:30 on the 29th in Madrid.
+        cut(haircut(), '2026-12-19', '2026-12-28T23:30:00.000Z');
+
+        expect(pendingDates())->toBe(['2027-01-19']);
+    });
+
+    test('a completion far outside the range still counts', function () {
+        cut(haircut(), '2026-12-19', '2026-12-28T10:00:00.000Z');
+        $items = app(TaskOccurrences::class)->forUser($this->user, CarbonImmutable::parse('2027-01-18'), CarbonImmutable::parse('2027-01-18'));
+
+        expect($items->pluck('id')->all())->toBe(['01900000-0000-7000-8000-000000000001:2027-01-18'])
+            ->and($this->tasks->listTasksIn('2027-01-18'))->toHaveCount(1)
+            ->and($this->tasks->listTasksIn('2027-01-09'))->toBe([]);
+    });
+});
+
+describe('mutations', function () {
+    test('a later date that is not pending is refused, naming the pending one', function (Closure $change) {
+        $series = haircut();
+
+        expect(fn () => $change($this->tasks, "{$series->id}:2027-01-09"))
+            ->toThrow(InvalidTaskChange::class, "{$series->id}:2026-12-19")
+            ->and(Task::count())->toBe(1);
+    })->with([
+        'complete' => [fn (TaskRepository $tasks, string $id) => $tasks->toggleDone($id)],
+        'move' => [fn (TaskRepository $tasks, string $id) => $tasks->moveTask($id, '2027-01-10')],
+        'edit' => [fn (TaskRepository $tasks, string $id) => $tasks->updateTask($id, ['text' => 'x'], Scope::Future)],
+        'delete' => [fn (TaskRepository $tasks, string $id) => $tasks->deleteTask($id)],
+        'duplicate' => [fn (TaskRepository $tasks, string $id) => $tasks->duplicateTask($id)],
+        'repeat' => [fn (TaskRepository $tasks, string $id) => $tasks->setRecurrence($id, null)],
+    ]);
+
+    test('from is kept in canonical form and only allowed on daily rules', function () {
+        $task = $this->tasks->createTask(['text' => 'Haircut', 'date' => '2026-12-19']);
+        $item = $this->tasks->setRecurrence($task['id'], ['from' => 'completion', 'every' => 21, 'type' => 'daily', 'until' => null]);
+
+        expect(stored($task['id'])['recurrence'])->toBe(HAIRCUT)
+            ->and($item->id())->toBe("{$task['id']}:2026-12-19")
+            ->and(fn () => $this->tasks->setRecurrence($task['id'], ['type' => 'weekly', 'weekdays' => [1], 'from' => 'completion']))
+            ->toThrow(InvalidTaskChange::class)
+            ->and(fn () => $this->tasks->setRecurrence($task['id'], ['type' => 'daily', 'every' => 1, 'from' => 'schedule']))
+            ->toThrow(InvalidTaskChange::class);
+    });
+
+    test('carry over moves the overdue pending item only, once, past until too', function () {
+        $series = haircut(['until' => '2026-12-20']);
+        haircut(overrides: ['id' => '01900000-0000-7000-8000-000000000002', 'recurrence' => ['type' => 'daily', 'every' => 1]]);
+
+        expect($this->tasks->carryOverTasks('2026-12-28'))->toBe(1)
+            ->and($this->tasks->carryOverTasks('2026-12-28'))->toBe(0)
+            ->and($this->tasks->carryOverTasks('2026-12-29'))->toBe(1);
+
+        $row = Task::query()->where('series_id', $series->id)->sole();
+        expect($row->date)->toBe('2026-12-29')->and($row->occurrence_date)->toBe('2026-12-19');
+    });
+
+    test('a future edit on the pending item keeps what was done and starts where it is shown', function () {
+        $series = haircut();
+        $done = cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z');
+        $moved = $this->tasks->moveTask("{$series->id}:2027-01-18", '2027-01-20');
+
+        $item = $this->tasks->updateTask($moved->id(), ['text' => 'Barber'], Scope::Future);
+
+        expect($item->kind)->toBe(ItemKind::Occurrence)
+            ->and($item->task['date'])->toBe('2027-01-20')
+            ->and($item->seriesId())->not->toBe($series->id)
+            ->and(stored($item->seriesId())['recurrence'])->toBe(HAIRCUT)
+            ->and(stored($done->id)['deleted_at'])->toBeNull()
+            ->and(pendingDates())->toBe(['2027-01-20']);
+
+        // The old series stays ended whatever happens to its history.
+        $this->tasks->deleteTask($done->id);
+        expect(pendingDates())->toBe(['2027-01-20']);
+    });
+
+    test('a future edit on the untouched first occurrence reuses the series', function () {
+        $series = haircut();
+        $item = $this->tasks->updateTask("{$series->id}:2026-12-19", ['text' => 'Barber'], Scope::Future);
+
+        expect($item->id())->toBe("{$series->id}:2026-12-19")->and(Task::sole()->text)->toBe('Barber');
+    });
+
+    test('a future edit on a done item keeps it done, and the next date follows from it', function () {
+        $series = haircut(['until' => '2027-01-18']);
+        $first = cut($series, '2026-12-19', '2026-12-20T10:00:00.000Z');
+        $later = cut($series, '2027-01-10', '2026-12-28T10:00:00.000Z', ['date' => '2026-12-28']);
+
+        $item = $this->tasks->updateTask($first->id, ['text' => 'Barber'], Scope::Future);
+
+        expect($item->id())->toBe($first->id)
+            ->and($item->task['done'])->toBeTrue()
+            ->and(stored($later->id)['series_id'])->toBe($item->seriesId())
+            ->and(stored($series->id)['deleted_at'])->not->toBeNull()
+            ->and(pendingDates())->toBe(['2027-01-18']);
+    });
+
+    test('a future edit on a pending item in Someday leaves it there', function () {
+        $series = haircut();
+        $moved = $this->tasks->moveTask("{$series->id}:2026-12-19", null);
+        $item = $this->tasks->updateTask($moved->id(), ['text' => 'Barber'], Scope::Future);
+
+        expect($item->task['date'])->toBeNull()
+            ->and($this->tasks->queries()->pending($item->seriesId())->id())->toBe($moved->id())
+            ->and(pendingDates())->toBe([]);
+    });
+
+    test('changing the rule on a done occurrence of a scheduled series counts from it', function () {
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 7]]);
+        cut($series, '2026-12-19', '2026-12-19T10:00:00.000Z');
+        $done = cut($series, '2026-12-26', '2026-12-28T10:00:00.000Z');
+
+        $this->tasks->setRecurrence($done->id, HAIRCUT);
+
+        expect(pendingDates())->toBe(['2027-01-18'])
+            ->and(stored($series->id)['recurrence']['until'])->toBe('2026-12-25')
+            ->and(Task::query()->where('done', true)->whereNull('deleted_at')->count())->toBe(2);
+    });
+
+    test('stopping or deleting from the pending item on keeps what was done', function (Closure $end, array $pending) {
+        $series = haircut();
+        $done = cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z');
+
+        $end($this->tasks, "{$series->id}:2027-01-18", $series->id);
+
+        expect(stored($done->id)['deleted_at'])->toBeNull()->and(pendingDates())->toBe($pending);
+    })->with([
+        'delete' => [fn (TaskRepository $tasks, string $id) => $tasks->deleteTask($id, Scope::Future), []],
+        'stop repeating' => [fn (TaskRepository $tasks, string $id) => $tasks->setRecurrence($id, null), ['2027-01-18']],
+        'stop repeating by the series' => [fn (TaskRepository $tasks, string $id, string $series) => $tasks->setRecurrence($series, null), ['2027-01-18']],
+    ]);
+
+    test('taking only a done item out of the series does not move its next date', function () {
+        $series = haircut();
+        $done = cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z');
+        $this->tasks->setRecurrence($done->id, null, Scope::This);
+
+        expect(stored($done->id)['series_id'])->toBeNull()->and(pendingDates())->toBe(['2027-01-18']);
+    });
+
+    test('export and import keep the rule and its next date', function () {
+        cut(haircut(), '2026-12-19', '2026-12-28T10:00:00.000Z');
+        $rows = Task::query()->get()->map(fn (Task $task) => $task->toRecord())->all();
+        $other = User::factory()->create(['timezone' => 'Europe/Madrid']);
+        TaskRepository::for($other)->import(['format' => 'plain-week', 'version' => 1, 'tasks' => $rows]);
+
+        expect($other->tasks()->whereNotNull('recurrence')->sole()->recurrence)->toBe(HAIRCUT)
+            ->and(TaskRepository::for($other)->listTasksIn('2027-01-18'))->toHaveCount(1);
+    });
+});
