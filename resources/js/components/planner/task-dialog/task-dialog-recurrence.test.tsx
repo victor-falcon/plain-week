@@ -190,11 +190,12 @@ describe('Repeat picker', () => {
             expect((await db.tasks.get(task.id))?.recurrence).toEqual({
                 type: 'daily',
                 every: 21,
+                from: 'completion',
             }),
         );
         await user.click(
             await within(dialog).findByRole('button', {
-                name: 'Repeat: Every 21 days',
+                name: 'Repeat: 21 days after done',
             }),
         );
         // Editing starts from the stored number.

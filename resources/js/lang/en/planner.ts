@@ -57,6 +57,8 @@ export const planner = {
     'planner.someday': 'Someday',
     'planner.undo': 'Undo',
     'planner.updateTaskFailed': 'Could not update the task.',
+    /** {date} is a long date such as "Mon, 18 Jan 2027". */
+    'planner.doneNext': 'Done. Next: {date}',
     'planner.movedTo': 'Moved to {place}.',
     'planner.undoMoveFailed': 'Could not undo the move.',
     'planner.taskDuplicated': 'Task duplicated.',
@@ -125,6 +127,9 @@ export const planner = {
     'planner.saveFailed': 'Could not save "{text}".',
     'planner.taskRepeats': '(repeats)',
     'planner.taskDone': '(done)',
+    /** {label} is the row's name, {reason} why it cannot be completed yet. */
+    'planner.projectedTask': '{label}. {reason}',
+    'planner.completePreviousFirst': 'Complete the previous one first',
     'planner.movableTask': 'movable task',
     'planner.moveTask': 'Move {text}',
     'planner.markNotDone': 'Mark as not done',

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
+import type { Recurrence, Task } from '@/lib/db/types';
+import { toItem } from '@/lib/recurrence/expand';
+import type { SeriesItem } from '@/lib/recurrence/expand';
 import { makeTask } from '@/test/fixtures';
 import {
     asksScope,
     draftToRecurrence,
+    nextRepeat,
     repeatDraft,
     rowKey,
     sameRecurrence,
@@ -18,7 +22,7 @@ describe('repeatDraft', () => {
         expect(repeatDraft('2026-10-14', null)).toEqual({
             kind: 'never',
             every: 2,
-            from: null,
+            from: 'completion',
             weekdays: [3],
             day: 14,
             until: null,
@@ -35,7 +39,7 @@ describe('repeatDraft', () => {
         ).toEqual({
             kind: 'weekly',
             every: 2,
-            from: null,
+            from: 'completion',
             weekdays: [1, 3],
             day: 14,
             until: '2026-12-31',
@@ -44,7 +48,7 @@ describe('repeatDraft', () => {
             {
                 kind: 'monthly',
                 every: 2,
-                from: null,
+                from: 'completion',
                 weekdays: [6],
                 day: 31,
                 until: null,
@@ -187,6 +191,20 @@ describe('summarizeRecurrence', () => {
         ).toBe('Every 21 days, until 31 Dec');
     });
 
+    it('says when a daily rule counts from completion', () => {
+        const rule = { type: 'daily', from: 'completion' } as const;
+
+        expect(summarizeRecurrence({ ...rule, every: 1 }, TODAY)).toBe(
+            '1 day after done',
+        );
+        expect(
+            summarizeRecurrence(
+                { ...rule, every: 21, until: '2026-12-31' },
+                TODAY,
+            ),
+        ).toBe('21 days after done, until 31 Dec');
+    });
+
     it('describes monthly rules and the end date', () => {
         expect(summarizeRecurrence({ type: 'monthly', day: 31 }, TODAY)).toBe(
             'Monthly on day 31',
@@ -225,5 +243,115 @@ describe('asksScope and rowKey', () => {
         expect(rowKey({ ...makeTask(), id: 'plain', kind: 'task' })).toBe(
             'plain',
         );
+    });
+});
+
+describe('nextRepeat', () => {
+    const NOW = '2026-12-28';
+    const daily = (
+        every: number,
+        more: { from?: 'completion'; until?: string } = {},
+    ): Extract<Recurrence, { type: 'daily' }> => ({
+        type: 'daily',
+        every,
+        ...more,
+    });
+    const completion = daily(21, { from: 'completion' });
+    const plain = (date: string, more: Partial<Task> = {}) =>
+        toItem(makeTask({ date, ...more }));
+    const series = (date: string, recurrence: Recurrence) =>
+        toItem(makeTask({ id: 's', date, recurrence })) as SeriesItem;
+    const exception = (occurrence_date: string, more: Partial<Task> = {}) =>
+        makeTask({
+            series_id: 's',
+            occurrence_date,
+            date: occurrence_date,
+            ...more,
+        });
+
+    it('counts from today for a task done today', () => {
+        expect(
+            nextRepeat(plain('2026-12-19'), null, [], completion, NOW),
+        ).toEqual({ doneOn: NOW, date: '2027-01-18' });
+    });
+
+    it('counts from the scheduled date otherwise', () => {
+        expect(
+            nextRepeat(plain('2026-12-19'), null, [], daily(21), NOW),
+        ).toEqual({ doneOn: null, date: '2027-01-09' });
+        // An overdue task of every day is back today already.
+        expect(
+            nextRepeat(plain('2026-12-26'), null, [], daily(1), NOW)?.date,
+        ).toBe(NOW);
+    });
+
+    it('takes a task in the future as done on its date', () => {
+        expect(
+            nextRepeat(plain('2027-01-10'), null, [], completion, NOW),
+        ).toEqual({ doneOn: '2027-01-10', date: '2027-01-31' });
+        expect(
+            nextRepeat(plain('2027-01-10'), null, [], daily(21), NOW)?.date,
+        ).toBe('2027-01-31');
+    });
+
+    it('has no next date when the rule ends before it', () => {
+        const until = '2027-01-05';
+
+        expect(
+            nextRepeat(
+                plain('2026-12-19'),
+                null,
+                [],
+                daily(21, { from: 'completion', until }),
+                NOW,
+            )?.date,
+        ).toBeNull();
+        expect(
+            nextRepeat(plain('2026-12-19'), null, [], daily(21, { until }), NOW)
+                ?.date,
+        ).toBeNull();
+    });
+
+    it('uses the date where a moved occurrence is shown', () => {
+        const fixed = series('2026-12-01', daily(7));
+        const moved = exception('2026-12-29', { date: '2026-12-31' });
+
+        expect(
+            nextRepeat(toItem(moved), fixed, [moved], completion, NOW),
+        ).toEqual({ doneOn: '2026-12-31', date: '2027-01-21' });
+    });
+
+    it('uses the history of a rule that stays as it is', () => {
+        const skipped = exception('2027-01-04', {
+            deleted_at: '2026-12-28T10:00:00.000Z',
+        });
+        const first = exception('2026-12-28');
+
+        expect(
+            nextRepeat(
+                toItem(first),
+                series('2026-12-28', daily(7)),
+                [first, skipped],
+                daily(7),
+                NOW,
+            )?.date,
+        ).toBe('2027-01-11');
+    });
+
+    it('counts a done task from the day it was done', () => {
+        const done = exception('2026-12-19', {
+            done: true,
+            done_at: new Date('2026-12-20T12:00:00').toISOString(),
+        });
+
+        expect(
+            nextRepeat(
+                toItem(done),
+                series('2026-12-19', completion),
+                [done],
+                completion,
+                NOW,
+            ),
+        ).toEqual({ doneOn: null, date: '2027-01-10' });
     });
 });

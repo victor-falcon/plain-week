@@ -38,6 +38,8 @@ export type OccurrenceItem = Task & {
      * the pending one were done today. View only: every mutation refuses it.
      */
     projected?: true;
+    /** With `projected`: the id of the pending item it follows. */
+    pendingId?: string;
 };
 
 /** An exception row: an occurrence that was changed, moved or deleted. */
@@ -413,7 +415,11 @@ function expandCompletionSeries(
         date = addDays(date, every)
     ) {
         if (!winners.has(date)) {
-            items.push({ ...makeOccurrence(series, date), projected: true });
+            items.push({
+                ...makeOccurrence(series, date),
+                projected: true,
+                pendingId: pending.id,
+            });
         }
     }
 
@@ -483,6 +489,13 @@ export function expandSeries(
     });
 
     return items;
+}
+
+/** Whether the planner shows `item` as a projection (view only). */
+export function isProjected(
+    item: Task,
+): item is OccurrenceItem & { projected: true; pendingId: string } {
+    return 'projected' in item && item.projected === true;
 }
 
 /** True for anything that belongs to a series. */

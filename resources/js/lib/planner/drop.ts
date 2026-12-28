@@ -3,6 +3,7 @@ import { compareDayOrder } from '@/lib/db/position';
 import { placementOf } from '@/lib/db/queries';
 import type { MoveTaskInput, TaskPlacement } from '@/lib/db/tasks';
 import type { Task } from '@/lib/db/types';
+import { isProjected } from '@/lib/recurrence/expand';
 import type { PlannerTask } from '@/lib/recurrence/expand';
 import { formatDay, formatWeekday } from '@/lib/planner/format';
 import { addDays, addWeeks, weekdayIndex } from '@/lib/planner/week';
@@ -86,7 +87,8 @@ export function placementLabel(placement: TaskPlacement): string {
  * Days show timed tasks first by time, so only untimed tasks are positional
  * there: the neighbours handed to `moveTask` are the closest untimed tasks
  * around the slot, and a timed task keeps its place by time (moving it within
- * its own day changes nothing). Someday is positional throughout.
+ * its own day changes nothing). Someday is positional throughout. A projected
+ * occurrence is never a neighbour: it has no position to land next to.
  *
  * Returns `null` when the drop would leave the task where it is.
  */
@@ -103,7 +105,8 @@ export function resolveListDrop(
     const others = tasks.filter((task) => task.id !== active.id);
     const otherSlot =
         activeIndex !== -1 && activeIndex < slot ? slot - 1 : slot;
-    const positional = (task: Task) => !isDay || task.time === null;
+    const positional = (task: Task) =>
+        !isProjected(task) && (!isDay || task.time === null);
 
     const afterId = others.slice(0, otherSlot).findLast(positional)?.id ?? null;
     const beforeId = others.slice(otherSlot).find(positional)?.id ?? null;
@@ -163,7 +166,9 @@ export function originalSpot(
 ): MoveTaskInput {
     const isDay = placement.date !== null;
     const positional = (task: Task) =>
-        task.id !== active.id && (!isDay || task.time === null);
+        task.id !== active.id &&
+        !isProjected(task) &&
+        (!isDay || task.time === null);
     const index = tasks.findIndex((task) => task.id === active.id);
 
     return {

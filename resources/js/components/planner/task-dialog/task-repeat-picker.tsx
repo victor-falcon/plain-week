@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Repeat, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -16,15 +17,18 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useToday } from '@/hooks/use-today';
 import { parseDateKey, toDateKey } from '@/lib/db/dates';
+import { queryAllExceptions } from '@/lib/db/queries';
 import { setRecurrence } from '@/lib/db/tasks';
 import { MAX_EVERY_DAYS } from '@/lib/db/types';
-import type { IsoWeekday } from '@/lib/db/types';
+import type { IsoWeekday, Recurrence } from '@/lib/db/types';
 import { t } from '@/lib/i18n';
 import { formatLongDate } from '@/lib/planner/format';
 import {
     ISO_WEEKDAYS,
     draftToRecurrence,
+    nextRepeat,
     repeatAnchor,
     repeatDraft,
     sameRecurrence,
@@ -70,18 +74,24 @@ const SELECTED_CLASS =
 /**
  * The Repeat toolbar button. Its popover picks "Never", "Daily" every N days,
  * "Weekly" on some weekdays or "Monthly" on a day, and an optional end date;
- * "Apply" writes it.
+ * "Apply" writes it. Daily also picks what the days count from, with the next
+ * date that gives.
  * A new rule starts on the task's date (an occurrence: its own date, and the
- * series from there on), so that date's weekday always stays selected.
+ * series from there on; see `repeatAnchor`), so that date's weekday always
+ * stays selected.
  */
 export function TaskRepeatPicker() {
     const { task, series, recurring, write, askScope } = useTaskEditor();
-    const anchor = repeatAnchor(task, series);
     const current = series?.recurrence ?? null;
     const picker = useToolbarPicker('repeat');
     const disabled = !canRepeat(task, series);
     const open = picker.open && !disabled;
     const [draft, setDraft] = useState<RepeatDraft | null>(null);
+    const anchor = repeatAnchor(
+        task,
+        series,
+        draft && draftToRecurrence(draft),
+    );
 
     // Every opening (a click or `r`) starts from what is stored.
     if (open && draft === null && anchor) {
@@ -279,10 +289,13 @@ function RepeatForm({
             </ToggleGroup>
 
             {draft.kind === 'daily' && (
-                <EveryDays
-                    every={draft.every}
-                    onChange={(every) => onChange({ ...draft, every })}
-                />
+                <>
+                    <EveryDays
+                        every={draft.every}
+                        onChange={(every) => onChange({ ...draft, every })}
+                    />
+                    <CountingFrom draft={draft} onChange={onChange} />
+                </>
             )}
 
             {draft.kind === 'weekly' && (
@@ -425,6 +438,112 @@ function EveryDays({
             )}
         </div>
     );
+}
+
+/** "Counting from": the scheduled date or the completion, and what comes next. */
+function CountingFrom({
+    draft,
+    onChange,
+}: {
+    draft: RepeatDraft;
+    onChange: (draft: RepeatDraft) => void;
+}) {
+    const labelId = useId();
+    const noteId = useId();
+
+    return (
+        <div className="flex flex-col gap-2 text-sm">
+            <span id={labelId}>{t('task.repeatFrom')}</span>
+            <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                spacing={0}
+                aria-labelledby={labelId}
+                aria-describedby={noteId}
+                value={draft.from ?? 'scheduled'}
+                onValueChange={(value) => {
+                    // Radix sends '' when the current item is clicked again.
+                    if (value !== '') {
+                        onChange({
+                            ...draft,
+                            from: value === 'completion' ? 'completion' : null,
+                        });
+                    }
+                }}
+                className="w-full"
+            >
+                <ToggleGroupItem
+                    value="scheduled"
+                    className={cn('flex-1', SELECTED_CLASS)}
+                >
+                    {t('task.repeatFromScheduled')}
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                    value="completion"
+                    className={cn('flex-1', SELECTED_CLASS)}
+                >
+                    {t('task.repeatFromCompletion')}
+                </ToggleGroupItem>
+            </ToggleGroup>
+            {/* Two lines tall, so the popover does not jump between notes. */}
+            <p id={noteId} className="min-h-8 text-xs text-muted-foreground">
+                <NextNote rule={draftToRecurrence(draft)} />
+            </p>
+        </div>
+    );
+}
+
+/** "If you complete it today, the next one is on Mon, 18 Jan 2027." */
+function NextNote({ rule }: { rule: Recurrence | null }) {
+    const { task, series } = useTaskEditor();
+    const today = useToday();
+    const seriesId = series?.id;
+    const exceptions = useLiveQuery(
+        () => (seriesId ? queryAllExceptions(seriesId) : []),
+        [seriesId],
+    );
+
+    // The number of days and a rule that never starts have messages of their
+    // own.
+    if (
+        rule?.type !== 'daily' ||
+        !isValidEvery(rule.every) ||
+        exceptions === undefined
+    ) {
+        return null;
+    }
+
+    const anchor = repeatAnchor(task, series, rule);
+    const next = nextRepeat(task, series ?? null, exceptions, rule, today);
+
+    if (next === null || anchor === null || (rule.until ?? anchor) < anchor) {
+        return null;
+    }
+
+    const { doneOn } = next;
+
+    if (next.date === null) {
+        const until = formatLongDate(rule.until ?? anchor);
+
+        return doneOn === null
+            ? t('task.repeatLast', { until })
+            : doneOn === today
+              ? t('task.repeatLastToday', { until })
+              : t('task.repeatLastOn', { day: formatLongDate(doneOn), until });
+    }
+
+    const date = formatLongDate(next.date);
+
+    if (doneOn === null) {
+        return rule.from === undefined && !task.done
+            ? t('task.repeatNextScheduled', { date })
+            : t('task.repeatNextDone', { date });
+    }
+
+    return doneOn === today
+        ? t('task.repeatNextToday', { date })
+        : t('task.repeatNextOn', { day: formatLongDate(doneOn), date });
 }
 
 /** "Ends": never, or on a day picked from a calendar (not before the start). */

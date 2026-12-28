@@ -16,11 +16,12 @@ import {
     usePlannerDnd,
 } from '@/components/planner/planner-dnd';
 import { showTaskAddedToast } from '@/components/planner/task-added-toast';
-import { TaskRow } from '@/components/planner/task-row';
+import { ProjectedTaskRow, TaskRow } from '@/components/planner/task-row';
 import { allowsNewTask } from '@/lib/billing/free-limit';
-import { createTask, toggleDone } from '@/lib/db/tasks';
+import { createTask } from '@/lib/db/tasks';
 import type { TaskPlacement } from '@/lib/db/tasks';
 import { pushPromptStore } from '@/lib/notifications/prompt';
+import { isProjected } from '@/lib/recurrence/expand';
 import type { PlannerTask } from '@/lib/recurrence/expand';
 import { placementKey } from '@/lib/planner/drop';
 import {
@@ -32,6 +33,7 @@ import { rowKey } from '@/lib/planner/repeat';
 import type { ListDropData } from '@/lib/planner/drop';
 import type { ParsedNewTask } from '@/lib/planner/smart-input';
 import { t } from '@/lib/i18n';
+import { toggleDoneWithNext } from '@/lib/planner/task-actions';
 import { isTouchPlanner } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 
@@ -192,7 +194,7 @@ export function TaskList({
     const handleCancel = () => returnToList(listKey);
 
     const handleToggleDone = (taskId: string) => {
-        toggleDone(taskId).catch(() =>
+        toggleDoneWithNext(taskId).catch(() =>
             toast.error(t('planner.updateTaskFailed')),
         );
     };
@@ -216,15 +218,25 @@ export function TaskList({
                 {listTasks.map((task, index) => (
                     <Fragment key={rowKey(task)}>
                         {indicatorBefore === task.id && <DropIndicator />}
-                        <TaskRow
-                            task={task}
-                            isCursor={cursor?.taskId === task.id}
-                            isJustAdded={justAdded === task.id}
-                            placement={placement}
-                            tasks={listTasks}
-                            onOpen={onOpenTask}
-                            onToggleDone={handleToggleDone}
-                        />
+                        {isProjected(task) ? (
+                            <ProjectedTaskRow
+                                task={task}
+                                isCursor={cursor?.taskId === task.id}
+                                placement={placement}
+                                tasks={listTasks}
+                                onOpen={onOpenTask}
+                            />
+                        ) : (
+                            <TaskRow
+                                task={task}
+                                isCursor={cursor?.taskId === task.id}
+                                isJustAdded={justAdded === task.id}
+                                placement={placement}
+                                tasks={listTasks}
+                                onOpen={onOpenTask}
+                                onToggleDone={handleToggleDone}
+                            />
+                        )}
                         {indicatorBefore === null &&
                             index === taskCount - 1 && <DropIndicator />}
                     </Fragment>

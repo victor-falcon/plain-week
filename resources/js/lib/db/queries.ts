@@ -140,7 +140,8 @@ export async function queryCompletionPending(): Promise<
 /**
  * Where the series of `item` goes on after `item` was completed: the date of
  * its pending item. `null` when the series is over, its pending item is in
- * Someday, or it does not count from completion.
+ * Someday, it does not count from completion, or `item` was not the pending
+ * one (an earlier one is still to do).
  */
 export async function queryNextPendingDate(
     item: PlannerTask,
@@ -155,6 +156,14 @@ export async function queryNextPendingDate(
         series,
         await queryAllExceptions(series.id),
     );
+
+    if (
+        pending?.kind === 'exception' &&
+        item.kind === 'exception' &&
+        pending.occurrenceDate < item.occurrenceDate
+    ) {
+        return null;
+    }
 
     return pending?.date ?? null;
 }
