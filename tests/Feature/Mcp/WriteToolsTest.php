@@ -313,6 +313,16 @@ describe('set_recurrence', function () {
         expect(McpActivity::query()->latest('id')->first()->summary)->toBe('Set “Haircut” to repeat 1 day after done');
     });
 
+    test('changing an old series to repeat after completion starts at its next occurrence', function () {
+        $task = $this->tasks->createTask(['text' => 'Haircut', 'date' => '2026-01-01']);
+        $this->tasks->setRecurrence($task['id'], ['type' => 'daily', 'every' => 7]);
+
+        $result = toolResult($this->token, 'set_recurrence', ['id' => $task['id'], 'recurrence' => ['type' => 'daily', 'every' => 21, 'from' => 'completion']]);
+
+        expect($result['task'])->toMatchArray(['kind' => 'occurrence', 'date' => '2026-11-26'])
+            ->and(Task::find($task['id'])->recurrence['until'])->toBe('2026-11-25');
+    });
+
     test('takes one occurrence out with scope this', function () {
         $gym = $this->tasks->createTask(['text' => 'Gym', 'date' => '2026-11-16']);
         $this->tasks->setRecurrence($gym['id'], ['type' => 'daily', 'every' => 1]);

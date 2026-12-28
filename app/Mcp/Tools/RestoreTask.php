@@ -18,7 +18,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 
 #[Name('restore_task')]
-#[Description('Brings back a deleted task: the `restore_id` that `delete_task` returned (a task id, or an occurrence id for one deleted date of a recurring task). Restoring a recurring series brings back the series, but not the changed or deleted occurrences that were deleted with it: those dates show the series content again. A single date of a deleted series cannot be restored before its series. Fails when the task is not deleted.')]
+#[Description('Brings back a deleted task: the `restore_id` that `delete_task` returned (a task id, or an occurrence id for one deleted date of a recurring task). Restoring a recurring series brings back the series, but not the changed or deleted occurrences that were deleted with it: those dates show the series content again. One that repeats some days after it is done does come back with them. A single date of a deleted series cannot be restored before its series. Fails when the task is not deleted.')]
 #[IsDestructive(false)]
 #[IsOpenWorld(false)]
 class RestoreTask extends WriteTool

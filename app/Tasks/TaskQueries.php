@@ -113,6 +113,26 @@ final class TaskQueries
     }
 
     /**
+     * The id of the first undone occurrence a live series shows from `$date` on (within a year), or null.
+     */
+    public function firstUndoneFrom(string $seriesId, string $date): ?string
+    {
+        $series = $this->tasks()->whereKey($seriesId)->whereNull('deleted_at')->first();
+
+        if ($series === null) {
+            return null;
+        }
+
+        $exceptions = $this->tasks()->where('series_id', $seriesId)->get();
+        $last = RecurrenceRule::addDays($date, TaskRecordRules::MAX_EVERY_DAYS);
+
+        return collect(TaskOccurrences::expandSeries($series, $exceptions, $date, $last, $this->user->timezoneOrDefault()))
+            ->reject(fn (Occurrence $item) => $item->done)
+            ->sortBy('date')
+            ->first()?->id;
+    }
+
+    /**
      * Every exception row (deleted too) of a series whose occurrence date is `$from`–`$to`.
      *
      * @return list<TaskRecord>
@@ -196,9 +216,10 @@ final class TaskQueries
                 ->get();
             $timezone = $this->user->timezoneOrDefault();
             $byId = $exceptions->keyBy('id');
+            $bySeries = $exceptions->groupBy('series_id');
 
             foreach ($series as $row) {
-                foreach (TaskOccurrences::expandSeries($row, $exceptions, $first, $last, $timezone) as $occurrence) {
+                foreach (TaskOccurrences::expandSeries($row, $bySeries->get($row->id, []), $first, $last, $timezone) as $occurrence) {
                     $item = $occurrence->isGenerated()
                         ? PlannerItem::occurrence($row->toRecord(), $occurrence->date)
                         : PlannerItem::fromRow($byId->get($occurrence->taskId)?->toRecord() ?? $row->toRecord());

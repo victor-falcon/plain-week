@@ -21,7 +21,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('search_tasks')]
-#[Description('Finds tasks whose text, notes or subtasks contain `query` (case-insensitive), across all dates and Someday. A recurring task is found once, as its series (`kind: "series"`, with its rule); occurrences that were changed are found as exceptions. Optional filters: `from`/`to` (dated tasks in that range; a series counts when it repeats within it), `done`, `color`, `recurring`. Results are ordered by date (Someday last); pass `next_cursor` back as `cursor` for the next page.')]
+#[Description('Finds tasks whose text, notes or subtasks contain `query` (case-insensitive), across all dates and Someday. A recurring task is found once, as its series (`kind: "series"`, with its rule); occurrences that were changed are found as exceptions. Optional filters: `from`/`to` (dated tasks in that range; a series counts when it repeats within it), `done`, `color`, `recurring`. The `date` of a series is the day it started; for one that repeats some days after it is done, the range looks at its pending occurrence instead, which `get_task` gives as `pending`. Results are ordered by date (Someday last); pass `next_cursor` back as `cursor` for the next page.')]
 #[IsReadOnly]
 #[IsIdempotent]
 #[IsOpenWorld(false)]

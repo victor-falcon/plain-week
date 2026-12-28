@@ -224,7 +224,13 @@ final class TaskRepository
             $row = $this->tombstone($item->task);
 
             if ($item->kind === ItemKind::Series) {
-                return [[...$this->tombstonedExceptions($item->id()), $row], $row];
+                $exceptions = array_map(
+                    // The same moment as the series, so restoring it finds them.
+                    fn (array $exception) => [...$exception, 'deleted_at' => $row['deleted_at']],
+                    $this->tombstonedExceptions($item->id()),
+                );
+
+                return [[...$exceptions, $row], $row];
             }
 
             return [[$row], $row];
@@ -233,7 +239,8 @@ final class TaskRepository
 
     /**
      * Brings back a soft-deleted task (undo of a single delete) with a newer change, so the restore also wins on
-     * other devices. With an occurrence id it restores that occurrence's exception.
+     * other devices. With an occurrence id it restores that occurrence's exception. A series that repeats from completion
+     * comes back with the exceptions deleted with it: its pending item and next date depend on them.
      */
     public function restoreTask(string $id): PlannerItem
     {
@@ -249,7 +256,16 @@ final class TaskRepository
 
             $row = [...$task, 'updated_at' => $this->nextTimestamp($task['updated_at']), 'deleted_at' => null];
 
-            return [[$row], PlannerItem::fromRow($row)];
+            $exceptions = $task['deleted_at'] === null || ! RecurrenceRule::countsFromCompletion($task['recurrence'])
+                ? []
+                : array_filter($this->queries->exceptions($task['id']), fn (array $exception) => $exception['deleted_at'] === $task['deleted_at']);
+
+            return [[
+                ...array_values(array_map(fn (array $exception) => [
+                    ...$exception, 'updated_at' => $this->nextTimestamp($exception['updated_at']), 'deleted_at' => null,
+                ], $exceptions)),
+                $row,
+            ], PlannerItem::fromRow($row)];
         });
     }
 
@@ -991,7 +1007,8 @@ final class TaskRepository
     }
 
     /**
-     * Ends `$series` at `$item` keeping its done exceptions (those after the item move to `$heir` when given). Its
+     * Ends `$series` at `$item` keeping its done exceptions (those after the item, and the skipped ones, move to `$heir`
+     * when given). Its
      * undone ones are deleted, so nothing stays pending. The row of `$item` itself is left to the caller. A series that
      * repeats from completion ends on its own date, the earliest `until` allowed, so that a later change to its history
      * does not bring it back; it is deleted when no exception is left.
@@ -1014,17 +1031,16 @@ final class TaskRepository
 
         ksort($byDate);
         $taken = $heir === null ? [] : [(string) $heir['date'] => true];
-        $kept = false;
+        $kept = [];
         $rows = [];
 
         foreach ($byDate as $date => $duplicates) {
             $winner = TaskImport::winningException($duplicates);
             $leaves = $winner['id'] === $item->id();
 
-            if (! $leaves && $winner['deleted_at'] === null) {
-                if (! $winner['done']) {
-                    $rows[] = $this->tombstone($winner);
-                } elseif ($heir !== null && $date > $from) {
+            if (! $leaves) {
+                // Dates skipped (deleted) since then count for the next date too. In a series on fixed dates they do not.
+                if ($heir !== null && $date > $from && ($winner['done'] || ($fromCompletion && $winner['deleted_at'] !== null))) {
                     while (isset($taken[$date])) {
                         $date = RecurrenceRule::addDays($date, 1);
                     }
@@ -1037,8 +1053,12 @@ final class TaskRepository
                         'updated_at' => $this->nextTimestamp($winner['updated_at']),
                     ];
                     $leaves = true;
-                } else {
-                    $kept = true;
+                } elseif ($winner['deleted_at'] === null) {
+                    if ($winner['done']) {
+                        $kept[] = $winner;
+                    } else {
+                        $rows[] = $this->tombstone($winner);
+                    }
                 }
             }
 
@@ -1050,13 +1070,23 @@ final class TaskRepository
             }
         }
 
-        $ended = $fromCompletion ? $kept : ! RecurrenceRule::startsSeries($recurrence, (string) $series['date'], $from);
+        if ($fromCompletion && $kept !== [] && $from === $series['date'] && $item->kind === ItemKind::Exception) {
+            // The only date the ended series could still generate, now that the item's row leaves it.
+            $rows[] = $this->hiddenOccurrence($item);
+        }
 
-        return [...$rows, $ended ? [
+        $ended = $fromCompletion ? $kept !== [] : ! RecurrenceRule::startsSeries($recurrence, (string) $series['date'], $from);
+
+        if (! $ended) {
+            // Backups leave out the exceptions of a deleted series, so what was done stays as plain tasks.
+            return [...$rows, ...array_map($this->detached(...), $kept), $this->tombstone($series)];
+        }
+
+        return [...$rows, [
             ...$series,
             'recurrence' => [...$recurrence, 'until' => $fromCompletion ? (string) $series['date'] : RecurrenceRule::addDays($from, -1)],
             'updated_at' => $this->nextTimestamp($series['updated_at']),
-        ] : $this->tombstone($series)];
+        ]];
     }
 
     /**

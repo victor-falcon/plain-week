@@ -305,6 +305,47 @@ describe('mutations', function () {
         'stop repeating by the series' => [fn (TaskRepository $tasks, string $id, string $series) => $tasks->setRecurrence($series, null), ['2027-01-18']],
     ]);
 
+    test('stopping at the first of several done early does not bring the ended series back', function () {
+        $series = haircut(['every' => 1], ['date' => '2027-01-10']);
+        $first = cut($series, '2027-01-10', '2026-12-20T10:00:00.000Z');
+        cut($series, '2027-01-11', '2026-12-20T11:00:00.000Z');
+
+        $this->tasks->setRecurrence($first->id, null);
+
+        expect(pendingDates())->toBe([]);
+    });
+
+    test('a future edit on a done item keeps a later skipped date skipped', function () {
+        $series = haircut();
+        $done = cut($series, '2026-12-19', '2026-12-19T10:00:00.000Z');
+        $this->tasks->deleteTask("{$series->id}:2027-01-09");
+        $this->tasks->updateTask($done->id, ['text' => 'Barber'], Scope::Future);
+
+        expect(pendingDates())->toBe(['2027-01-30']);
+    });
+
+    test('a deleted series comes back with its history and pending item', function () {
+        $series = haircut();
+        cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z');
+        $this->tasks->moveTask("{$series->id}:2027-01-18", '2027-01-20');
+
+        $this->tasks->deleteTask($series->id);
+        expect(pendingDates())->toBe([]);
+
+        $this->tasks->restoreTask($series->id);
+        expect(pendingDates())->toBe(['2027-01-20'])->and(Task::query()->whereNull('deleted_at')->count())->toBe(3);
+    });
+
+    test('what was done stays in backups when a scheduled series is replaced from its first date', function () {
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 7]]);
+        $done = cut($series, '2026-12-26', '2026-12-26T10:00:00.000Z');
+
+        $this->tasks->setRecurrence("{$series->id}:2026-12-19", HAIRCUT);
+
+        expect(stored($done->id))->series_id->toBeNull()->done->toBeTrue()
+            ->and(pendingDates())->toBe(['2026-12-19']);
+    });
+
     test('taking only a done item out of the series does not move its next date', function () {
         $series = haircut();
         $done = cut($series, '2026-12-19', '2026-12-28T10:00:00.000Z');

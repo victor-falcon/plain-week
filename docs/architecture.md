@@ -105,7 +105,7 @@ converge. Only the winning exception of each `occurrence_date` counts:
 - **Projections.** The client also shows the dates that would follow, view-only; the server never returns them.
 - **Splits and rule changes** keep what was done. The old series ends with `until` = its own `date` (it is deleted when no
   exception is left), its undone exceptions are deleted, and a new series starts where the item is shown. A done item
-  becomes the new series' exception on its first date, along with the done ones after it.
+  becomes the new series' exception on its first date, along with the done and skipped ones after it.
 
 The server treats the three fields as plain synced columns (same LWW, same push/pull):
 
@@ -1278,7 +1278,8 @@ so a change to one side goes into both. Browsers pick its writes up on their nex
   extend `TaskDomainException`, and the message is meant for the user. Nothing is written when one is thrown.
 - **Repeat after completion.** Only the pending occurrence id is valid. `getTask` and every mutation refuse another date of
   the series with an `InvalidTaskChange` that names the pending one (`TaskQueries::pending`). `carryOverTasks` also moves
-  the overdue pending item, as its exception row. Tests: `CompletionRecurrenceTest.php`.
+  the overdue pending item, as its exception row, and `restoreTask` on the series also restores the exceptions deleted
+  with it (they share its `deleted_at`). Tests: `CompletionRecurrenceTest.php`.
 - **Writes.** Each method runs in one transaction whose first statement takes the `sync_versions` write lock
   (`App\Actions\Sync\SyncVersions::lock()`), so it reads and writes as if alone, like a push. Every written row is
   validated with the push rules (`App\Tasks\TaskRecordRules`, shared with `PushRequest`), gets a fresh version
