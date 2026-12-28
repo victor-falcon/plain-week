@@ -1,12 +1,13 @@
 import { toast } from 'sonner';
 import { toDateKey } from '@/lib/db/dates';
 import { allowsNewTask } from '@/lib/billing/free-limit';
-import { getSeries } from '@/lib/db/queries';
+import { getSeries, queryNextPendingDate } from '@/lib/db/queries';
 import {
     createUndoLog,
     deleteTask,
     duplicateTask,
     moveTask,
+    toggleDone,
     undoChanges,
     updateTask,
 } from '@/lib/db/tasks';
@@ -15,6 +16,7 @@ import type { Task, TaskColor } from '@/lib/db/types';
 import { isRecurring } from '@/lib/recurrence/expand';
 import type { PlannerTask } from '@/lib/recurrence/expand';
 import { placementLabel } from './drop';
+import { formatLongDate } from './format';
 import { asksScope } from './repeat';
 import { nextWeekOf, tomorrowOf } from './quick-moves';
 import { saveLocally } from './save-locally';
@@ -45,6 +47,51 @@ function settle<T>(write: Promise<T>, error: string): Promise<T | undefined> {
 
         return undefined;
     });
+}
+
+/** Takes away the "Done. Next: …" toast on screen, by the id of its task. */
+const nextToasts = new Map<string, () => void>();
+
+/**
+ * Says when a task that repeats after completion comes back, right after it
+ * was done ("Done. Next: Mon, 18 Jan 2027"). "Undo" marks it as not done,
+ * which is all it takes: the next date is derived from it. Nothing is said for
+ * other tasks, nor when nothing comes next.
+ */
+async function announceNext(item: PlannerTask): Promise<void> {
+    nextToasts.get(item.id)?.();
+    nextToasts.delete(item.id);
+
+    const next = item.done ? await queryNextPendingDate(item) : null;
+
+    if (next === null) {
+        return;
+    }
+
+    nextToasts.set(
+        item.id,
+        toastWithUndo(
+            t('planner.doneNext', { date: formatLongDate(next) }),
+            () =>
+                saveLocally(updateTask(item.id, { done: false }), {
+                    error: t('planner.updateTaskFailed'),
+                }),
+        ),
+    );
+}
+
+/**
+ * Marks a task as done or not done; every way of completing one goes through
+ * here (row, dialog, keyboard). Rejects when the write fails: the callers
+ * report it.
+ */
+export async function toggleDoneWithNext(id: string): Promise<PlannerTask> {
+    const toggled = await toggleDone(id);
+
+    // It is saved either way: a failure here is only a missing notice.
+    announceNext(toggled).catch(() => {});
+
+    return toggled;
 }
 
 export function setTaskColor(
@@ -133,6 +180,7 @@ export function deleteWithUndo(
 
     return settle(
         deleteTask(id, { scope, undo }).then((deleted) => {
+            nextToasts.get(id)?.();
             toastWithUndo(t('planner.taskDeleted'), () =>
                 saveLocally(undoChanges(undo), {
                     error: t('planner.restoreTaskFailed'),

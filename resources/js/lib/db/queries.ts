@@ -72,14 +72,17 @@ async function queryLiveSeries(): Promise<SeriesItem[]> {
         .filter((item): item is SeriesItem => item.kind === 'series');
 }
 
-/** Live series rows that can generate an occurrence in the range. */
+/**
+ * Live series rows that can generate an occurrence in the range. One that
+ * counts from completion can do so before its own date.
+ */
 async function querySeriesInRange(
     rangeStart: string,
     rangeEnd: string,
 ): Promise<SeriesItem[]> {
     return (await queryLiveSeries()).filter(
         (item) =>
-            item.date <= rangeEnd &&
+            (item.date <= rangeEnd || countsFromCompletion(item.recurrence)) &&
             (item.recurrence.until ?? rangeStart) >= rangeStart,
     );
 }
@@ -140,7 +143,8 @@ export async function queryCompletionPending(): Promise<
 /**
  * Where the series of `item` goes on after `item` was completed: the date of
  * its pending item. `null` when the series is over, its pending item is in
- * Someday, or it does not count from completion.
+ * Someday, it does not count from completion, or `item` was not the pending
+ * one (an earlier one is still to do) or is to do again.
  */
 export async function queryNextPendingDate(
     item: PlannerTask,
@@ -155,6 +159,14 @@ export async function queryNextPendingDate(
         series,
         await queryAllExceptions(series.id),
     );
+
+    if (
+        pending?.kind === 'exception' &&
+        item.kind === 'exception' &&
+        pending.occurrenceDate <= item.occurrenceDate
+    ) {
+        return null;
+    }
 
     return pending?.date ?? null;
 }

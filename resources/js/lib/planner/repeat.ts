@@ -1,6 +1,19 @@
-import type { IsoWeekday, Recurrence } from '@/lib/db/types';
-import { dayOfMonth, isoWeekday } from '@/lib/recurrence/dates';
-import { countsFromCompletion, startsSeries } from '@/lib/recurrence/expand';
+import { parseDateKey } from '@/lib/db/dates';
+import type { IsoWeekday, Recurrence, Task } from '@/lib/db/types';
+import {
+    addDays,
+    dayOfMonth,
+    isoWeekday,
+    maxDateKey,
+} from '@/lib/recurrence/dates';
+import {
+    baseDay,
+    completionPending,
+    countsFromCompletion,
+    matchesRule,
+    startsSeries,
+    winningExceptions,
+} from '@/lib/recurrence/expand';
 import type { PlannerTask, SeriesItem } from '@/lib/recurrence/expand';
 import { t } from '@/lib/i18n';
 import { dateFormat, formatShortDate } from './format';
@@ -29,18 +42,20 @@ export function weekdayName(
 /**
  * The date a new rule starts from: for an occurrence or exception, the date
  * it was generated for (a new rule splits its series there), or where it is
- * now when its `series` counts from completion; for anything else, its own
- * date. `null` for a Someday task, which cannot repeat.
+ * now when its `series` or the new `rule` counts from completion; for anything
+ * else, its own date. `null` for a Someday task, which cannot repeat.
  */
 export function repeatAnchor(
     item: PlannerTask,
     series: SeriesItem | null = null,
+    rule: Recurrence | null = null,
 ): string | null {
     if (item.kind !== 'occurrence' && item.kind !== 'exception') {
         return item.date;
     }
 
-    return series && countsFromCompletion(series.recurrence)
+    return countsFromCompletion(series?.recurrence ?? null) ||
+        countsFromCompletion(rule)
         ? (item.date ?? item.occurrenceDate)
         : item.occurrenceDate;
 }
@@ -100,7 +115,8 @@ export const DEFAULT_EVERY_DAYS = 2;
 /**
  * The picker's starting state: the current rule, or, for a task that does not
  * repeat yet, "Never" with the anchor's weekday and day of the month ready, so
- * the task never disappears from its own day.
+ * the task never disappears from its own day. A daily rule that is not stored
+ * yet counts from completion.
  */
 export function repeatDraft(
     anchor: string,
@@ -109,7 +125,7 @@ export function repeatDraft(
     const draft: RepeatDraft = {
         kind: 'never',
         every: DEFAULT_EVERY_DAYS,
-        from: null,
+        from: 'completion',
         weekdays: [isoWeekday(anchor)],
         day: dayOfMonth(anchor),
         until: current?.until ?? null,
@@ -190,9 +206,123 @@ export function sameRecurrence(
     return a.type === 'monthly' && b.type === 'monthly' && a.day === b.day;
 }
 
+/** What the picker says about the date after the task's (`nextRepeat`). */
+export type NextRepeat = {
+    /**
+     * The day the task is taken to be done; `null` when it does not matter
+     * (it is done already, or the rule follows the scheduled date).
+     */
+    doneOn: string | null;
+    /** The next date; `null` when the rule ends before it. */
+    date: string | null;
+};
+
+/**
+ * The date that would come after `item` if the daily `rule` were applied to
+ * it. Counting from completion, that depends on the day it is done: today, or
+ * its own date when that is still to come. `exceptions` are all the rows of
+ * its `series`; they matter while the rule stays as it is, since a changed
+ * rule starts a new series on the item's date. `null` when there is no single
+ * date to give.
+ */
+export function nextRepeat(
+    item: PlannerTask,
+    series: SeriesItem | null,
+    exceptions: Task[],
+    rule: Extract<Recurrence, { type: 'daily' }>,
+    today: string,
+): NextRepeat | null {
+    const anchor = repeatAnchor(item, series, rule);
+
+    if (anchor === null) {
+        return null;
+    }
+
+    const kept = series !== null && sameRecurrence(rule, series.recurrence);
+    const rows = kept ? exceptions : [];
+    const start = kept ? series.date : anchor;
+    // A task that gets its first rule is to do again.
+    const isDone = item.done && series !== null;
+
+    // What was done after it may go to the new series, or not: the scope is
+    // asked later.
+    if (
+        !kept &&
+        isDone &&
+        item.kind === 'exception' &&
+        exceptions.some((row) => {
+            const date = row.occurrence_date ?? '';
+
+            return countsFromCompletion(series.recurrence)
+                ? date !== item.occurrenceDate &&
+                      baseDay(row, date) >= baseDay(item, item.occurrenceDate)
+                : date > item.occurrenceDate;
+        })
+    ) {
+        return null;
+    }
+
+    if (!countsFromCompletion(rule)) {
+        const winners = winningExceptions(series?.id ?? '', rows);
+        // Done, skipped or moved: not on that date any more.
+        const isGone = (date: string) => {
+            const row = winners.get(date);
+
+            return (
+                row !== undefined &&
+                (row.done || row.deleted_at !== null || row.date !== date)
+            );
+        };
+        let date = maxDateKey(addDays(anchor, 1), today);
+
+        while (!matchesRule(rule, start, date) || isGone(date)) {
+            date = addDays(date, 1);
+        }
+
+        return {
+            doneOn: null,
+            date: rule.until && date > rule.until ? null : date,
+        };
+    }
+
+    const occurrenceDate =
+        kept && item.kind !== 'task' && item.kind !== 'series'
+            ? item.occurrenceDate
+            : anchor;
+    const doneOn = isDone ? null : maxDateKey(item.date ?? today, today);
+    const seriesId = series?.id ?? item.id;
+    const done: Task = {
+        ...item,
+        series_id: seriesId,
+        occurrence_date: occurrenceDate,
+        recurrence: null,
+        done: true,
+        done_at:
+            doneOn === null ? item.done_at : parseDateKey(doneOn).toISOString(),
+    };
+    const next = completionPending(
+        {
+            ...(series ?? item),
+            kind: 'series',
+            id: seriesId,
+            date: start,
+            recurrence: rule,
+            deleted_at: null,
+        },
+        [...rows.filter((row) => row.occurrence_date !== occurrenceDate), done],
+    );
+
+    // The next one is in Someday.
+    if (next?.date === null) {
+        return null;
+    }
+
+    return { doneOn, date: next?.date ?? null };
+}
+
 /**
  * A short human summary: "Every Mon, Wed", "Every day", "Every 21 days",
- * "Monthly on day 31", plus ", until 31 Dec" when the rule ends.
+ * "21 days after done", "Monthly on day 31", plus ", until 31 Dec" when the rule ends.
  */
 export function summarizeRecurrence(
     recurrence: Recurrence,
@@ -200,7 +330,9 @@ export function summarizeRecurrence(
 ): string {
     let summary: string;
 
-    if (recurrence.type === 'daily') {
+    if (countsFromCompletion(recurrence)) {
+        summary = t('task.repeatAfterDone', { count: recurrence.every });
+    } else if (recurrence.type === 'daily') {
         summary = t('task.repeatEveryDays', { count: recurrence.every });
     } else if (recurrence.type === 'monthly') {
         summary = t('task.repeatMonthly', { day: recurrence.day });

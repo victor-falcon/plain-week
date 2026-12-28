@@ -1,6 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CircleCheck, GripVertical, Repeat } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import {
     CURSOR_ROW_CLASS,
     useCursorFocus,
@@ -35,8 +36,9 @@ import {
 } from '@/lib/planner/task-actions';
 import { TASK_COLOR_STYLES } from '@/lib/planner/task-colors';
 import { t } from '@/lib/i18n';
+import { isTouchPlanner } from '@/lib/platform';
 import { isRecurring } from '@/lib/recurrence/expand';
-import type { PlannerTask } from '@/lib/recurrence/expand';
+import type { OccurrenceItem, PlannerTask } from '@/lib/recurrence/expand';
 import { cn } from '@/lib/utils';
 import { LinkedText } from './linked-text';
 
@@ -77,6 +79,10 @@ function useTaskRepeat(task: PlannerTask): TaskRepeat {
     };
 }
 
+/** The text button of a row; see `TaskRow` for its focus look. */
+const OPEN_BUTTON_CLASS =
+    'h-auto min-w-0 flex-1 items-start justify-start gap-0 self-stretch rounded-none border-0 px-0 py-2 text-start text-base font-normal whitespace-normal text-inherit hover:bg-transparent hover:text-inherit focus-visible:border-transparent focus-visible:ring-0 active:not-aria-[haspopup]:translate-y-0 lg:text-sm dark:hover:bg-transparent';
+
 /** The repeat icon, with the rule in a tooltip ("Every Mon, Wed"). */
 function RepeatIcon({ summary }: { summary: string | null }) {
     // A span carries the tooltip: buttons turn off pointer events on icons.
@@ -102,15 +108,18 @@ function RepeatIcon({ summary }: { summary: string | null }) {
 function TaskLabelView({
     task,
     repeat,
+    projected = false,
 }: {
     task: PlannerTask;
     repeat: TaskRepeat;
+    /** Translucent, for a projected occurrence. */
+    projected?: boolean;
 }) {
     const color = TASK_COLOR_STYLES[task.color];
+    const pill = projected ? color.projectedPill : color.pill;
     // A colored pill keeps a gap from the time pill or repeat icon before it;
     // text without a pill already sits clear of them through its padding.
-    const afterBadge =
-        Boolean(color.pill) && (Boolean(task.time) || repeat.repeats);
+    const afterBadge = Boolean(pill) && (Boolean(task.time) || repeat.repeats);
 
     // The parent aligns items to the top, so the time pill and repeat icon
     // are nudged down to sit centered on the text's first (24px) line.
@@ -130,11 +139,11 @@ function TaskLabelView({
             <span
                 className={cn(
                     'line-clamp-3 min-w-0 leading-6 wrap-anywhere whitespace-normal',
-                    color.pill,
-                    color.pill ? '-my-0.5 rounded-xl px-2.5 py-0.5' : 'px-1.5',
+                    pill,
+                    pill ? '-my-0.5 rounded-xl px-2.5 py-0.5' : 'px-1.5',
                     afterBadge && 'ms-1',
                     task.done && 'line-through',
-                    task.done && color.pill && 'opacity-50',
+                    task.done && pill && 'opacity-50',
                 )}
             >
                 <LinkedText text={task.text} inButton />
@@ -293,7 +302,7 @@ export function TaskRow({
                     onClick={() => onOpen(task.id)}
                     // Focus shows on the row as the cursor's look
                     // (`CURSOR_ROW_CLASS`), not as a ring on the button.
-                    className="h-auto min-w-0 flex-1 items-start justify-start gap-0 self-stretch rounded-none border-0 px-0 py-2 text-start text-base font-normal whitespace-normal text-inherit hover:bg-transparent hover:text-inherit focus-visible:border-transparent focus-visible:ring-0 active:not-aria-[haspopup]:translate-y-0 lg:text-sm dark:hover:bg-transparent"
+                    className={OPEN_BUTTON_CLASS}
                 >
                     <TaskLabelView task={task} repeat={repeat} />
                     {/* Grows in on hover: it takes no room until then, and
@@ -348,5 +357,81 @@ export function TaskRow({
                 <TaskMenuButton task={task} {...actions} />
             </div>
         </TaskContextMenu>
+    );
+}
+
+/**
+ * A later date of a task that repeats after completion, as it would be if the
+ * pending one were done today: a translucent row that cannot be completed,
+ * dragged or changed, and has no menu. Pressing it opens the pending task,
+ * the one to complete first; its tooltip and name say so.
+ *
+ * It is still a drop target, so a task dropped on it lands next to the real
+ * tasks around it.
+ */
+export function ProjectedTaskRow({
+    task,
+    placement,
+    tasks,
+    isCursor = false,
+    onOpen,
+}: Pick<Props, 'placement' | 'tasks' | 'isCursor' | 'onOpen'> & {
+    task: OccurrenceItem & { pendingId: string };
+}) {
+    const openRef = useCursorFocus<HTMLButtonElement>(isCursor);
+    const { setNodeRef } = useSortable({
+        id: task.id,
+        data: { type: 'task', task, placement, tasks } satisfies TaskDragData,
+        disabled: { draggable: true },
+    });
+    const reason = t('planner.completePreviousFirst');
+    const label = [task.time, task.text, t('planner.taskRepeats')]
+        .filter(Boolean)
+        .join(' ');
+
+    return (
+        <div
+            ref={setNodeRef}
+            data-task-id={task.id}
+            data-projected
+            data-cursor={isCursor || undefined}
+            className={cn(
+                'group/task relative flex min-h-row items-start border-b border-border text-foreground/70 select-none [-webkit-touch-callout:none]',
+                CURSOR_ROW_CLASS,
+                'max-lg:scroll-mt-20',
+            )}
+        >
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Button
+                        ref={openRef}
+                        type="button"
+                        variant="ghost"
+                        data-task-open
+                        aria-label={t('planner.projectedTask', {
+                            label,
+                            reason,
+                        })}
+                        onClick={() => {
+                            // No tooltip on touch: say why another day opens.
+                            if (isTouchPlanner()) {
+                                toast(reason);
+                            }
+
+                            onOpen(task.pendingId);
+                        }}
+                        className={OPEN_BUTTON_CLASS}
+                    >
+                        <TaskLabelView
+                            task={task}
+                            // No summary: the row has one tooltip, its own.
+                            repeat={{ repeats: true, summary: null }}
+                            projected
+                        />
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent>{reason}</TooltipContent>
+            </Tooltip>
+        </div>
     );
 }

@@ -1010,8 +1010,8 @@ final class TaskRepository
      * Ends `$series` at `$item` keeping its done exceptions (those after the item, and the skipped ones, move to `$heir`
      * when given). Its
      * undone ones are deleted, so nothing stays pending. The row of `$item` itself is left to the caller. A series that
-     * repeats from completion ends on its own date, the earliest `until` allowed, so that a later change to its history
-     * does not bring it back; it is deleted when no exception is left.
+     * repeats from completion ends on its own date: with an exception left it generates nothing more, whatever happens
+     * to its history ({@see TaskOccurrences}). It is deleted when nothing done is left in it.
      *
      * @param  TaskRecord  $series
      * @param  TaskRecord|null  $heir
@@ -1023,6 +1023,13 @@ final class TaskRepository
         $fromCompletion = RecurrenceRule::countsFromCompletion($recurrence);
         $from = (string) $item->occurrenceDate();
         $exceptions = $this->queries->exceptions($series['id'], $fromCompletion ? '0000-01-01' : $from);
+        $timezone = $this->user->timezoneOrDefault();
+        $baseDay = fn (array $row) => TaskOccurrences::baseDay($row['done'], $row['done_at'], (string) $row['occurrence_date'], $timezone);
+        // Occurrence dates do not follow the order things were done in when the rule counts from completion, so there
+        // the days they count from decide.
+        $isLater = fn (array $winner) => $fromCompletion
+            ? $baseDay($winner) >= $baseDay($item->task)
+            : $winner['occurrence_date'] > $from;
         $byDate = [];
 
         foreach ($exceptions as $row) {
@@ -1040,7 +1047,7 @@ final class TaskRepository
 
             if (! $leaves) {
                 // Dates skipped (deleted) since then count for the next date too. In a series on fixed dates they do not.
-                if ($heir !== null && $date > $from && ($winner['done'] || ($fromCompletion && $winner['deleted_at'] !== null))) {
+                if ($heir !== null && $isLater($winner) && ($winner['done'] || ($fromCompletion && $winner['deleted_at'] !== null))) {
                     while (isset($taken[$date])) {
                         $date = RecurrenceRule::addDays($date, 1);
                     }
@@ -1068,11 +1075,6 @@ final class TaskRepository
                     $rows[] = $this->tombstone($row);
                 }
             }
-        }
-
-        if ($fromCompletion && $kept !== [] && $from === $series['date'] && $item->kind === ItemKind::Exception) {
-            // The only date the ended series could still generate, now that the item's row leaves it.
-            $rows[] = $this->hiddenOccurrence($item);
         }
 
         $ended = $fromCompletion ? $kept !== [] : ! RecurrenceRule::startsSeries($recurrence, (string) $series['date'], $from);

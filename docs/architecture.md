@@ -97,15 +97,17 @@ converge. Only the winning exception of each `occurrence_date` counts:
 
 - **Pending.** At most one item. If there are live exceptions that are not done, it is the one with the earliest
   `occurrence_date`, at its own `date` (or in Someday). Otherwise it is a virtual occurrence on `date` when there are no
-  exceptions, and else on the later of `date` and the last base day + `every`. The base day of a done exception is the
+  exceptions, and else on the last base day + `every`, which is before `date` when the first one was done early (every 2
+  days from 1 Jan, done on 28 Dec: 30 Dec). So a query for a range cannot skip these series by `date`. The base day of a done exception is the
   local day of its `done_at` (also when it was deleted later; its `occurrence_date` when `done_at` is missing), and that
   of a skipped (deleted) one its `occurrence_date`. While that date is already the `occurrence_date` of an exception,
-  `every` days are added. Past `until` there is none.
+  one day is added. Past `until` there is none, nor when `until` is the series' own `date` and there is an exception:
+  such a series only has room for the first one, and is how a split ends a series for good.
 - **Local day** is the browser's on the client and the stored time zone (`User::timezoneOrDefault()`) on the server.
 - **Projections.** The client also shows the dates that would follow, view-only; the server never returns them.
 - **Splits and rule changes** keep what was done. The old series ends with `until` = its own `date` (it is deleted when no
   exception is left), its undone exceptions are deleted, and a new series starts where the item is shown. A done item
-  becomes the new series' exception on its first date, along with the done and skipped ones after it.
+  becomes the new series' exception on its first date, along with what was done or skipped from its base day on.
 
 The server treats the three fields as plain synced columns (same LWW, same push/pull):
 
@@ -364,18 +366,19 @@ pending item, and `expandSeries` returns that plus the live exceptions in the ra
 series, whatever their dates, so the queries load them in full for these series.
 
 - **Projections** are the dates after the pending item, as if it were done today: every `every` days from
-  `max(pending date, today)`, up to `until`, as `occurrence` items with `projected: true`. They exist only when the
+  `max(pending date, today)`, up to `until`, as `occurrence` items with `projected: true` and the `pendingId` they follow. They exist only when the
   caller passes today (`projectFrom` in `queryRangeItems`, `queryWeekTasks` and `queryTask`; `projections` in
-  `useWeekTasks`), so nothing gets them by accident, and there are none while the pending item is in Someday. A mutation
+  `useWeekTasks`, which the week grid turns on), so nothing gets them by accident, and there are none while the pending item is in Someday. A mutation
   never resolves the id of a projection, so it throws like for a missing task.
 - **The next date.** `queryNextPendingDate(item)`, called after completing `item`, gives the date of what is pending now
-  (`null` when the series is over, its pending item is in Someday, or it does not count from completion).
+  (`null` when the series is over, its pending item is in Someday, it does not count from completion, or an
+  earlier item than `item` is still to do). The planner's toast shows it (`toggleDoneWithNext`).
 - **Mutations** match the server's `TaskRepository`, function by function (`succeedKeepingDone`, `handOver`,
   `endKeepingDone`), so a change to one side goes into both. They apply when the old or the new rule counts from
   completion, and differ from the table below in this: the new series is anchored where the item is shown, not on its
   occurrence date (`repeatAnchor(item, series)` gives the picker that date when the old rule counts from completion); what was done is never deleted, except the
   item the user deletes; and a done item (or one in Someday) stays as it is, as the new series' exception on its anchor,
-  with what was done or skipped after it, so the next date still follows from the last completion. The old series ends
+  with what was done or skipped from its base day on, so the next date still follows from the last completion. The old series ends
   on its own `date`, so that changing its history never brings it back, and is deleted when nothing done is left in it.
   The old row is reused (same id) only when it has no exceptions.
 - **On the series row**, `null` or a rule of another kind applies to the pending item when there are exceptions, and
@@ -1595,7 +1598,7 @@ tool answers an error instead. `tools/list` returns every tool in one page.
 | `duplicate_task` | not destructive         | A plain copy right after the original, new ids for it and its subtasks                                                                                                                                                                                                                                                                                                                                                                |
 | `set_recurrence` | not destructive         | `recurrence` (a rule or null, required) with `scope` (default `future`), as `setRecurrence`; `from` is optional in a daily rule. Returns what stands for the task and its `series`                                                                                                                                                                                                                                                    |
 | `delete_task`    | destructive             | `scope` (default `this`). Returns the deleted item and a `restore_id` (the occurrence id for a deleted occurrence, the row id otherwise; null when `future` only ended the series, which then comes back as `series`)                                                                                                                                                                                                                 |
-| `restore_task`   | not destructive         | Restores a tombstone by id or occurrence id; refuses a task that is not deleted, and one date of a deleted series before the series. Restoring a series does not restore the exceptions deleted with it (the description says so)                                                                                                                                                                                                     |
+| `restore_task`   | not destructive         | Restores a tombstone by id or occurrence id; refuses a task that is not deleted, and one date of a deleted series before the series. Restoring a series that repeats after completion also brings back the exceptions deleted with it; any other series comes back without them (the description says so)                                                                                                                             |
 | `carry_over`     | not destructive, idemp. | `carryOverTasks` for the user's today; returns `today`, `moved` and the moved tasks (a pending occurrence under its new id)                                                                                                                                                                                                                                                                                                           |
 | `import_tasks`   | not destructive         | `file`: the export file as an object or a JSON string; adds its tasks like the client's import. At most 2000 tasks per call, because the import holds the sync write lock for its whole transaction. Returns `added`, `recurring` and the new ids                                                                                                                                                                                     |
 

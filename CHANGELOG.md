@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Repeat a task a number of days after you complete it.** A daily repeat can now count from "Completion" instead of the
+  scheduled date: a haircut every 21 days planned for 19 December and done on the 28th comes back on 18 January. The
+  repeat picker has a new "Counting from" choice and shows the next date before you apply it. New daily repeats start on
+  "Completion"; the ones you already have do not change. Weekly and monthly repeats always follow the calendar.
+    - Completing the task tells you when the next one is, with an "Undo".
+    - The dates that would follow show as translucent rows. They unlock one at a time, as you complete the previous one,
+      and move with the day you complete it.
+    - "Move unfinished tasks to today" also moves the one you missed, since nothing else comes until you do it. Repeats on
+      scheduled dates still stay where they are.
+    - AI agents can create and read these repeats through the MCP server, and notifications, the calendar feed and Google
+      Calendar follow the real next date.
+    - App versions from before this one, native apps included, show these tasks as a plain repeat on fixed dates until
+      they update. Completing or changing one date works there; changes to the repeat itself are refused.
+
 ## [0.4.14] - 2026-12-21
 
 ### Changed

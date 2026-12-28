@@ -32,7 +32,7 @@ type Props = {
  * another week).
  */
 export function WeekGrid({ weekStart, today, onOpenTask }: Props) {
-    const tasks = useWeekTasks(weekStart);
+    const tasks = useWeekTasks(weekStart, { projections: true });
     const grid = useRef<HTMLDivElement>(null);
     const days = weekDateKeys(weekStart);
     // Right after a week change `tasks` still holds the previous week's days.

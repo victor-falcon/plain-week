@@ -43,6 +43,19 @@ const c = task('c');
 const monday = [a, b, c];
 
 describe('resolveListDrop', () => {
+    it('never lands next to a projected occurrence', () => {
+        const ghost = { ...task('ghost'), projected: true };
+        const list = [a, ghost, b];
+
+        // Above and below the projection: between the real tasks around it.
+        for (const slot of [1, 2]) {
+            expect(resolveListDrop(c, { date: MONDAY }, list, slot)).toEqual({
+                move: { date: MONDAY, afterId: 'a', beforeId: 'b' },
+                indicator: { listKey: MONDAY, beforeTaskId: 'b' },
+            });
+        }
+    });
+
     it('reorders within a day', () => {
         expect(resolveListDrop(c, { date: MONDAY }, monday, 0)).toEqual({
             move: { date: MONDAY, afterId: null, beforeId: 'a' },

@@ -97,7 +97,7 @@ Installed in `resources/js/components/ui/` and where they are used:
 | `progress`                                                    | Import progress (Settings › Data)                                                      |
 | `popover`                                                     | Task dialog date, time, repeat and color pickers; `#label` suggestions (new-task row)  |
 | `calendar`                                                    | Task dialog date picker, repeat end date                                               |
-| `toggle-group` (+ `toggle`)                                   | Task color picker, repeat picker (kind and weekdays)                                   |
+| `toggle-group` (+ `toggle`)                                   | Task color picker, repeat picker (kind, counting from and weekdays)                    |
 | `select`                                                      | Repeat picker (day of the month)                                                       |
 | `input`                                                       | Repeat picker ("every N days"), settings forms                                         |
 | `dropdown-menu`                                               | Task dialog "More" menu, planner account menu                                          |
@@ -608,29 +608,53 @@ same items from the row's ⋮ button, which drops the press before the row's dra
 Data rules are in [architecture.md](./architecture.md#recurring-tasks-client); this is how they look and behave.
 
 **Rows.** An occurrence or exception of a series shows a small `Repeat` icon (12px, 70 % opacity) between the time pill
-and the text, with a tooltip summarising the rule ("Every Mon, Wed", "Every day", "Monthly on day 31", plus ", until
-31 Dec"; `summarizeRecurrence` in `lib/planner/repeat.ts`). Its accessible name gets "(repeats)". An exception whose
+and the text, with a tooltip summarising the rule ("Every Mon, Wed", "Every day", "21 days after done", "Monthly on day
+31", plus ", until 31 Dec"; `summarizeRecurrence` in `lib/planner/repeat.ts`). Its accessible name gets "(repeats)". An exception whose
 series is gone shows no icon. Rows are keyed by `rowKey` (series id and generated date for occurrences and exceptions), so a
 row keeps focus when its first change turns the occurrence into an exception row with a new id.
+
+**Projected rows.** A task that [repeats after completion](./architecture.md#repeat-after-completion) has one row to do;
+the dates that would follow it show as translucent rows (`ProjectedTaskRow` in `task-row.tsx`, `data-projected`). The
+text is `text-foreground/70` and a colored pill is its color at 20 % (`projectedPill` in `task-colors.ts`), which keeps the
+text above 4.5:1 on every color, light and dark; fading the whole row would not. The row has no check, move button or menu
+and cannot be dragged. Its tooltip, and the end of its accessible name, say "Complete the previous one first", and a
+click or Enter opens the pending task's dialog (on a touch screen, which has no tooltips, a toast gives the reason). The keyboard cursor stops on it, but the keys that change a task do
+nothing there. A task dropped on it lands next to the real tasks around it, and `J` / `K` step over it.
+
+**Next date toast.** Completing the pending task of such a series, from the row, the dialog or the keyboard, says when it
+comes back: "Done. Next: Mon, 18 Jan 2027", with "Undo", which marks it as not done (`toggleDoneWithNext` in
+`lib/planner/task-actions.ts`). The toast goes away when the task is un-completed by other means. Other tasks show none,
+nor does the last one of a series that ends.
 
 **Repeat picker** (`task-dialog/task-repeat-picker.tsx`). A round toolbar button with the `Repeat` icon, between Delete
 and Color; its label is "Repeat" or "Repeat: Every Mon, Wed". Disabled for a Someday task (it cannot repeat). The
 popover (320px, `align="end"`) holds a draft that "Apply" writes:
 
-| Part     | Components                       | Behaviour                                                                                                                                                           |
-| -------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kind     | `ToggleGroup type="single"`      | Never / Daily / Weekly / Monthly, outline segments, the selected one filled                                                                                         |
-| Every    | `Input type="number"` (1–365)    | "Every N days"; N starts at 2 (or the stored N); out of range, the note "Enter a number of days from 1 to 365." and Apply is disabled                               |
-| Weekdays | `ToggleGroup type="multiple"`    | Seven localized short names from Monday (`aria-label` the long name); the task's own weekday is always selected (see below)                                         |
-| Day      | `Select` (1–31)                  | "Monthly on day N"; N starts at the task's day of the month; from 29 on, the note "On the last day in shorter months."                                              |
-| Ends     | `Popover` + `Calendar`, `Button` | "Never" or the end date (not before the start); an X button clears it                                                                                               |
-| Apply    | `Button`                         | Writes the rule; on the series' first occurrence a note says "Applies to the whole series." ("Stops the whole series." for Never); on a later one it asks the scope |
+| Part          | Components                       | Behaviour                                                                                                                                                           |
+| ------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kind          | `ToggleGroup type="single"`      | Never / Daily / Weekly / Monthly, outline segments, the selected one filled                                                                                         |
+| Every         | `Input type="number"` (1–365)    | "Every N days"; N starts at 2 (or the stored N); out of range, the note "Enter a number of days from 1 to 365." and Apply is disabled                               |
+| Counting from | Labelled `ToggleGroup`           | Daily only: "Scheduled date" / "Completion", with a note giving the next date (below). A new daily rule starts on Completion, a stored one on its own choice        |
+| Weekdays      | `ToggleGroup type="multiple"`    | Seven localized short names from Monday (`aria-label` the long name); the task's own weekday is always selected (see below)                                         |
+| Day           | `Select` (1–31)                  | "Monthly on day N"; N starts at the task's day of the month; from 29 on, the note "On the last day in shorter months."                                              |
+| Ends          | `Popover` + `Calendar`, `Button` | "Never" or the end date (not before the start); an X button clears it                                                                                               |
+| Apply         | `Button`                         | Writes the rule; on the series' first occurrence a note says "Applies to the whole series." ("Stops the whole series." for Never); on a later one it asks the scope |
 
 The rule starts on the task's date (for an occurrence, its own date: the series is split there). If that date did not
 match the rule the task would vanish from its own day, so the picker opens with that weekday (weekly) and day of the
 month (monthly) chosen, and the weekday cannot be deselected. A monthly day other than the date's moves the task to
 the first matching date: the picker says "Starts on Sun, 1 Nov 2026." and the dialog follows the task there. A rule
-that would end before its first date cannot be applied.
+that would end before its first date cannot be applied. A rule that counts from completion, old or new, starts where the
+task is shown, also for an occurrence that was moved.
+
+The note under "Counting from" (`nextRepeat` in `lib/planner/repeat.ts`) is always the real next date:
+
+| Case                      | Completion                                                                     | Scheduled date                                                        |
+| ------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Task for today or overdue | "If you complete it today, the next one is on Mon, 18 Jan 2027."               | "The next one is on Sat, 9 Jan 2027, whenever you complete this one." |
+| Task in the future        | "If you complete it on Sun, 10 Jan 2027, the next one is on Sun, 31 Jan 2027." | The same                                                              |
+| The rule ends before it   | "If you complete it today, there is no next one: it ends on Tue, 5 Jan 2027."  | "There is no next one: it ends on Tue, 5 Jan 2027."                   |
+| A done one of a series    | "The next one is on Mon, 18 Jan 2027."                                         | The same                                                              |
 
 A new rule or "Never" on an occurrence after the series' first one asks the scope ("Change repeat" / "Stop
 repeating"). "Only this task" takes it out of the series: with a rule it starts a new series of its own from its date

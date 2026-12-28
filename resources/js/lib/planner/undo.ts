@@ -17,8 +17,11 @@ function forget(entry: PendingUndo) {
     pending = pending.filter((other) => other !== entry);
 }
 
-/** Shows `message` with an "Undo" action that runs `onUndo` once. */
-export function toastWithUndo(message: string, onUndo: () => void): void {
+/**
+ * Shows `message` with an "Undo" action that runs `onUndo` once. Returns a
+ * function that takes the toast away, for when there is nothing to undo.
+ */
+export function toastWithUndo(message: string, onUndo: () => void): () => void {
     let done = false;
     const run = () => {
         forget(entry);
@@ -36,6 +39,11 @@ export function toastWithUndo(message: string, onUndo: () => void): void {
     const entry: PendingUndo = { toastId, run };
 
     pending.push(entry);
+
+    return () => {
+        forget(entry);
+        toast.dismiss(toastId);
+    };
 }
 
 /**

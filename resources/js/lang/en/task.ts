@@ -62,6 +62,23 @@ export const task = {
     /** Unit after the number input: "Every [2] days". */
     'task.repeatDayUnit': { one: 'day', other: 'days' },
     'task.repeatInvalidEvery': 'Enter a number of days from 1 to {max}.',
+    /** Label above the choice of what a daily rule counts from. */
+    'task.repeatFrom': 'Counting from',
+    'task.repeatFromScheduled': 'Scheduled date',
+    'task.repeatFromCompletion': 'Completion',
+    /** In the notes below, dates are long ("Mon, 18 Jan 2027"). */
+    'task.repeatNextToday':
+        'If you complete it today, the next one is on {date}.',
+    'task.repeatNextOn':
+        'If you complete it on {day}, the next one is on {date}.',
+    'task.repeatNextScheduled':
+        'The next one is on {date}, whenever you complete this one.',
+    'task.repeatNextDone': 'The next one is on {date}.',
+    'task.repeatLastToday':
+        'If you complete it today, there is no next one: it ends on {until}.',
+    'task.repeatLastOn':
+        'If you complete it on {day}, there is no next one: it ends on {until}.',
+    'task.repeatLast': 'There is no next one: it ends on {until}.',
     /** Label before the end-date button. */
     'task.repeatEnds': 'Ends',
     'task.repeatEndsValue': 'Ends: {date}',
@@ -69,6 +86,11 @@ export const task = {
 
     // Repeat summary
     'task.repeatEveryDays': { one: 'Every day', other: 'Every {count} days' },
+    /** Counting from the day the task is completed. */
+    'task.repeatAfterDone': {
+        one: '{count} day after done',
+        other: '{count} days after done',
+    },
     'task.repeatMonthly': 'Monthly on day {day}',
     /** {days} are short weekday names joined with a separator: "Mon, Wed". */
     'task.repeatWeekdays': 'Every {days}',

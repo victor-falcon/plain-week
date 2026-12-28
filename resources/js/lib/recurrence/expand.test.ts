@@ -631,6 +631,25 @@ describe('counting from completion', () => {
         expect(pending(haircut(), rows)).toBe('2027-01-23');
     });
 
+    it('first one completed early -> done day + N, before series.date', () => {
+        const early = { ...haircut(2), date: '2027-01-01' };
+
+        expect(pending(early, [done('2027-01-01', TODAY)])).toBe('2026-12-30');
+    });
+
+    it('next date already used -> one day later', () => {
+        const early = { ...haircut(), date: '2027-01-18' };
+
+        expect(pending(early, [done('2027-01-18', TODAY)])).toBe('2027-01-19');
+    });
+
+    it('until = series.date -> nothing after the first one', () => {
+        const once = { ...haircut(2, '2027-01-01'), date: '2027-01-01' };
+
+        expect(pending(once)).toBe('2027-01-01');
+        expect(pending(once, [done('2027-01-01', TODAY)])).toBeUndefined();
+    });
+
     it('completed twice in one day with N=1', () => {
         const rows = [
             done(ANCHOR, ANCHOR),

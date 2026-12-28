@@ -202,7 +202,8 @@ final class TaskQueries
         $series = $this->tasks()
             ->whereNotNull('recurrence')
             ->whereNotNull('date')
-            ->where('date', '<=', $last)
+            // One that repeats from completion can have its next occurrence before its own date.
+            ->where(fn (Builder $query) => $query->where('date', '<=', $last)->orWhere('recurrence->from', 'completion'))
             ->whereNull('deleted_at')
             ->get()
             ->filter(fn (Task $task) => ($task->recurrence['until'] ?? $first) >= $first);

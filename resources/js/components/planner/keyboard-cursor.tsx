@@ -18,7 +18,7 @@ import { usePlannerShortcuts } from '@/hooks/use-planner-shortcuts';
 import type { ShortcutHandlers } from '@/hooks/use-planner-shortcuts';
 import { parseDateKey, toDateKey, weekDateKeys } from '@/lib/db/dates';
 import { placementOf } from '@/lib/db/queries';
-import { moveTask, toggleDone } from '@/lib/db/tasks';
+import { moveTask } from '@/lib/db/tasks';
 import type { MoveTaskInput, TaskPlacement } from '@/lib/db/tasks';
 import {
     CURSOR_ROW_STOP_SELECTOR,
@@ -44,9 +44,11 @@ import {
     moveWithUndo,
     needsScope,
     nextWeekMove,
+    toggleDoneWithNext,
 } from '@/lib/planner/task-actions';
 import { undoLatest } from '@/lib/planner/undo';
 import { addDays } from '@/lib/planner/week';
+import { isProjected } from '@/lib/recurrence/expand';
 import type { PlannerTask } from '@/lib/recurrence/expand';
 
 /** A list on screen, as its `TaskList` registers it. */
@@ -382,7 +384,10 @@ export function KeyboardCursorProvider({
         show(at ? motion(at) : initialCursor(lists, today));
     };
 
-    /** Runs `action` on the cursor's task; `false` when there is none. */
+    /**
+     * Runs `action` on the cursor's task; `false` when there is none. On a
+     * projected occurrence the key does nothing (its tooltip says why).
+     */
     const onTask =
         (action: (task: PlannerTask, at: Cursor) => void) => (): boolean => {
             const at = current();
@@ -392,7 +397,9 @@ export function KeyboardCursorProvider({
                 return false;
             }
 
-            action(task, at);
+            if (!isProjected(task)) {
+                action(task, at);
+            }
 
             return true;
         };
@@ -428,14 +435,20 @@ export function KeyboardCursorProvider({
     const reorder = (direction: -1 | 1) =>
         onTask((task, at) => {
             const entry = entries.get(at.listKey);
-            const drop =
-                entry &&
-                resolveListDrop(
-                    task,
-                    entry.placement,
-                    entry.tasks,
-                    direction === -1 ? at.index - 1 : at.index + 2,
-                );
+
+            if (!entry) {
+                return;
+            }
+
+            // Projected rows are stepped over: there is no place next to them.
+            const tasks = entry.tasks.filter((item) => !isProjected(item));
+            const index = tasks.indexOf(task);
+            const drop = resolveListDrop(
+                task,
+                entry.placement,
+                tasks,
+                direction === -1 ? index - 1 : index + 2,
+            );
 
             if (drop) {
                 moveAndFollow(task, drop.move);
@@ -508,7 +521,7 @@ export function KeyboardCursorProvider({
             const task = at && taskAt(at);
 
             if (task) {
-                onOpenTask(task.id);
+                onOpenTask(isProjected(task) ? task.pendingId : task.id);
 
                 return true;
             }
@@ -517,7 +530,7 @@ export function KeyboardCursorProvider({
             return at !== null && focusNewTaskInput(at.listKey);
         },
         'task.toggleDone': onTask((task) => {
-            toggleDone(task.id).then(
+            toggleDoneWithNext(task.id).then(
                 (toggled) => follow(task.id, toggled.id),
                 () => toast.error(t('planner.updateTaskFailed')),
             );

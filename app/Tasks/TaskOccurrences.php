@@ -42,7 +42,8 @@ final class TaskOccurrences
             ->where('user_id', $user->id)
             ->whereNotNull('recurrence')
             ->whereNotNull('date')
-            ->where('date', '<=', $last)
+            // One that repeats from completion can have its next occurrence before its own date.
+            ->where(fn ($query) => $query->where('date', '<=', $last)->orWhere('recurrence->from', 'completion'))
             ->whereNull('deleted_at')
             ->get()
             ->filter(fn (Task $task) => ($task->recurrence['until'] ?? $last) >= $first);
@@ -157,7 +158,10 @@ final class TaskOccurrences
     /**
      * The date of the occurrence a series that repeats from completion generates, or null when an exception is pending
      * or the series ended: `every` days after the last time it was done (the day of `done_at` in `$timezone`) or
-     * skipped (the occurrence date), and never before the series' own date.
+     * skipped (the occurrence date), which can be before the series' own date; that date when there was neither.
+     *
+     * A series whose `until` is its own date has room for the first one only, so once it has an exception it generates
+     * nothing. Splits end a series that way ({@see TaskRepository}), and no change to its history brings it back.
      *
      * @param  array<string, Task>  $winners  The winning exceptions of the series, by occurrence date.
      */
@@ -168,24 +172,34 @@ final class TaskOccurrences
         }
 
         $every = max(1, $series->recurrence['every'] ?? 1);
+        $until = $series->recurrence['until'] ?? null;
         $next = (string) $series->date;
 
         if ($winners !== []) {
-            // Done and later deleted still counts from the day it was done.
-            $last = max(array_map(fn (Task $row) => $row->done && $row->done_at !== null
-                ? $row->done_at->setTimezone($timezone)->toDateString()
-                : (string) $row->occurrence_date, $winners));
-            $next = max($next, RecurrenceRule::addDays($last, $every));
+            if ($until === $next) {
+                return null;
+            }
+
+            $last = max(array_map(fn (Task $row) => self::baseDay($row->done, $row->done_at, (string) $row->occurrence_date, $timezone), $winners));
+            $next = RecurrenceRule::addDays($last, $every);
         }
 
-        // Done twice on one day: the date may already stand for another occurrence.
+        // Done early, or twice on one day: the date may already stand for another occurrence.
         while (isset($winners[$next])) {
-            $next = RecurrenceRule::addDays($next, $every);
+            $next = RecurrenceRule::addDays($next, 1);
         }
-
-        $until = $series->recurrence['until'] ?? null;
 
         return $until === null || $next <= $until ? $next : null;
+    }
+
+    /**
+     * The day a done or deleted exception counts from. Done and later deleted still counts from the day it was done.
+     */
+    public static function baseDay(bool $done, CarbonImmutable|string|null $doneAt, string $occurrenceDate, string $timezone): string
+    {
+        return $done && $doneAt !== null
+            ? CarbonImmutable::parse($doneAt)->setTimezone($timezone)->toDateString()
+            : $occurrenceDate;
     }
 
     private static function isUndone(Task $exception): bool

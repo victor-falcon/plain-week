@@ -186,6 +186,56 @@ describe('carrying over', () => {
     });
 });
 
+describe('completing the first one early', () => {
+    /** Every 2 days from 1 Jan, done on 28 Dec. */
+    async function early(): Promise<{ id: string; first: string }> {
+        const task = await createTask({ text: 'Water', date: '2027-01-01' });
+
+        await setRecurrence(task.id, {
+            type: 'daily',
+            every: 2,
+            from: 'completion',
+        });
+
+        const first = await toggleDone(occurrenceId(task.id, '2027-01-01'));
+
+        return { id: task.id, first: first.id };
+    }
+
+    it('shows the next one before the date of the series', async () => {
+        const { first } = await early();
+        const item = await queryTask(first);
+
+        // A range that ends before the series starts.
+        expect(await queryRangeItems(TODAY, '2026-12-30')).toMatchObject([
+            { kind: 'occurrence', date: '2026-12-30' },
+        ]);
+        expect(await queryNextPendingDate(item!)).toBe('2026-12-30');
+    });
+
+    it('ends for good', async () => {
+        const { id, first } = await early();
+
+        await deleteTask(occurrenceId(id, '2026-12-30'), { scope: 'future' });
+        expect(await shown()).toEqual(['Water✓@2027-01-01']);
+
+        await deleteTask(first);
+        expect(await shown()).toEqual([]);
+    });
+
+    it('keeps the next date after a future edit on the first one', async () => {
+        const { id, first } = await early();
+
+        await toggleDone(occurrenceId(id, '2026-12-30'));
+        // 30 Dec stands for the second one already.
+        expect(await shown()).toContain('Water@2026-12-31');
+
+        await updateTask(first, { text: 'Garden' }, { scope: 'future' });
+        expect(await shown()).toContain('Garden@2026-12-31');
+        expect(await shown()).toHaveLength(3);
+    });
+});
+
 describe('splitting', () => {
     /** Done on 28 Dec, so the pending one is on 18 Jan. */
     async function doneOnce(): Promise<{ id: string; done: string }> {
@@ -313,12 +363,12 @@ describe('splitting', () => {
 
         const first = await toggleDone(occurrenceId(task.id, '2027-01-10'));
 
-        await toggleDone(occurrenceId(task.id, '2027-01-11'));
+        await toggleDone(occurrenceId(task.id, '2026-12-29'));
         await setRecurrence(first.id, null);
 
         expect(await shown()).toEqual([
+            'Water✓@2026-12-29',
             'Water✓@2027-01-10',
-            'Water✓@2027-01-11',
         ]);
     });
 
