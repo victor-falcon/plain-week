@@ -328,8 +328,8 @@ final class TaskRepository
      *
      * When the old or the new rule counts from completion, what was done is kept as history and the new series starts
      * where the item is shown ({@see succeedKeepingDone}). A done item stays done, on its day, whatever the rule: it
-     * becomes the new series' exception on its anchor (for a plain task, in a new row). On the series row of such a rule that has a history, null or
-     * a rule of another kind applies to its pending item, `future`.
+     * becomes the new series' exception on its anchor (for a plain task, in a new row). On the series row of a rule that
+     * counts from completion and has a history, null or a rule of another kind applies to its pending item, `future`.
      *
      * Returns what now stands for the item: its occurrence on the anchor date when the rule produces one, else the
      * series row, or the plain task.
@@ -984,9 +984,9 @@ final class TaskRepository
 
     /**
      * "This and all future" when the old or the new rule counts from completion, or `$item` is done and gets a new
-     * rule: `$heir`, a new series row anchored where `$item` is shown, takes over from `$series` with `$content`, and what was done is kept. An item that is done (or
-     * in Someday) becomes the heir's exception on its anchor, so the next date follows from it. The old row takes the
-     * heir's place (same id) only when it has no exceptions, since those would count for the heir's dates.
+     * rule: `$heir`, a new series row, takes over from `$series` with `$content`, and what was done is kept. An item that
+     * is done (or in Someday) becomes the heir's exception on its anchor, so the next date follows from it. The old row
+     * takes the heir's place (same id) only when it has no exceptions, since those would count for the heir's dates.
      *
      * @param  TaskRecord  $series
      * @param  TaskRecord  $content

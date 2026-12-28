@@ -365,6 +365,11 @@ describe('nextRepeat', () => {
             doneOn: null,
             date: '2027-01-10',
         });
+        // On fixed dates, the first one to do can be in the past.
+        expect(nextRepeat(done, null, [], daily(7), NOW)).toEqual({
+            doneOn: null,
+            date: '2026-12-26',
+        });
     });
 
     it('gives no date when the next one is in Someday or depends on the scope', () => {

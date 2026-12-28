@@ -644,7 +644,7 @@ The rule starts on the task's date (for an occurrence, its own date: the series 
 match the rule the task would vanish from its own day, so the picker opens with that weekday (weekly) and day of the
 month (monthly) chosen, and the weekday cannot be deselected. A monthly day other than the date's moves the task to
 the first matching date: the picker says "Starts on Sun, 1 Nov 2026." and the dialog follows the task there (a done task
-stays done on its day, and so does the dialog). A rule
+stays on its day, and so does the dialog: the note is "The next one is on Sun, 1 Nov 2026."). A rule
 that would end before its first date cannot be applied. A rule that counts from completion, old or new, starts where the
 task is shown, also for an occurrence that was moved.
 

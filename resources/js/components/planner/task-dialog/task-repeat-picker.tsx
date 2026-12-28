@@ -175,7 +175,13 @@ export function TaskRepeatPicker() {
                         draft={draft}
                         onChange={setDraft}
                     />
-                    {!unchanged && <StartNote anchor={anchor} draft={draft} />}
+                    {!unchanged && (
+                        <StartNote
+                            anchor={anchor}
+                            draft={draft}
+                            done={task.done}
+                        />
+                    )}
                     {wholeSeries && (
                         <p className="text-xs text-muted-foreground">
                             {draft.kind === 'never'
@@ -212,9 +218,17 @@ function repeatsAtLeastOnce(draft: RepeatDraft, anchor: string): boolean {
 /**
  * "Starts on Sun, 1 Nov 2026." when the rule skips the task's own day (a
  * monthly day other than the date's): the task moves to that first date,
- * unless it is done.
+ * unless it is done ("The next one is on …").
  */
-function StartNote({ anchor, draft }: { anchor: string; draft: RepeatDraft }) {
+function StartNote({
+    anchor,
+    draft,
+    done,
+}: {
+    anchor: string;
+    draft: RepeatDraft;
+    done: boolean;
+}) {
     const rule = draftToRecurrence(draft);
     const first = rule && firstRuleDate(rule, anchor);
 
@@ -230,7 +244,9 @@ function StartNote({ anchor, draft }: { anchor: string; draft: RepeatDraft }) {
     return (
         <p className="text-xs text-muted-foreground">
             {first
-                ? t('task.repeatStarts', { date: formatLongDate(first) })
+                ? t(done ? 'task.repeatNextDone' : 'task.repeatStarts', {
+                      date: formatLongDate(first),
+                  })
                 : t('task.repeatEndsEarly')}
         </p>
     );

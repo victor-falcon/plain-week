@@ -272,7 +272,9 @@ export function nextRepeat(
                 (row.done || row.deleted_at !== null || row.date !== date)
             );
         };
-        let date = maxDateKey(addDays(anchor, 1), today);
+        const after = addDays(anchor, 1);
+        // A new rule on a done task starts right after it, also in the past.
+        let date = item.done && !kept ? after : maxDateKey(after, today);
 
         while (!matchesRule(rule, start, date) || isGone(date)) {
             date = addDays(date, 1);
