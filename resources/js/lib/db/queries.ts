@@ -72,14 +72,17 @@ async function queryLiveSeries(): Promise<SeriesItem[]> {
         .filter((item): item is SeriesItem => item.kind === 'series');
 }
 
-/** Live series rows that can generate an occurrence in the range. */
+/**
+ * Live series rows that can generate an occurrence in the range. One that
+ * counts from completion can do so before its own date.
+ */
 async function querySeriesInRange(
     rangeStart: string,
     rangeEnd: string,
 ): Promise<SeriesItem[]> {
     return (await queryLiveSeries()).filter(
         (item) =>
-            item.date <= rangeEnd &&
+            (item.date <= rangeEnd || countsFromCompletion(item.recurrence)) &&
             (item.recurrence.until ?? rangeStart) >= rangeStart,
     );
 }

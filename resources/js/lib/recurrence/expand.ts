@@ -301,7 +301,7 @@ export function winningExceptions(
 }
 
 /** The day a done or deleted exception counts from (see `completionPending`). */
-function baseDay(row: Task, occurrenceDate: string): string {
+export function baseDay(row: Task, occurrenceDate: string): string {
     const doneAt =
         row.done && row.done_at !== null ? new Date(row.done_at) : null;
 
@@ -319,8 +319,12 @@ function baseDay(row: Task, occurrenceDate: string): string {
  * - The undone exception with the smallest occurrence date, wherever it was
  *   moved (Someday, or past `until`, included).
  * - Without one, an occurrence `every` days after the latest day one was done
- *   (or skipped: its own date), never before the anchor. The first one is on
- *   the anchor.
+ *   (or skipped: its own date). That can be before the anchor, when the first
+ *   one was done early. The first one is on the anchor.
+ *
+ * A series whose `until` is its own date has room for the first one only, so
+ * once it has an exception it generates nothing. Splits end a series that way
+ * (`endKeepingDone`), and no change to its history brings it back.
  */
 export function completionPending(
     series: SeriesItem,
@@ -333,16 +337,15 @@ export function completionPending(
     const { every, until } = series.recurrence;
     const winners = winningExceptions(series.id, exceptions);
     let undone: ExceptionItem | null = null;
-    let next = series.date;
+    let last: string | null = null;
 
     for (const [occurrenceDate, row] of winners) {
         const item = toItem(row);
 
         if (item.done || item.deleted_at !== null) {
-            next = maxDateKey(
-                next,
-                addDays(baseDay(item, occurrenceDate), every),
-            );
+            const day = baseDay(item, occurrenceDate);
+
+            last = last === null ? day : maxDateKey(last, day);
         } else if (
             item.kind === 'exception' &&
             (undone === null || occurrenceDate < undone.occurrenceDate)
@@ -355,9 +358,16 @@ export function completionPending(
         return undone;
     }
 
-    // Completing early twice in a day must not reuse an occurrence.
+    if (last !== null && until === series.date) {
+        return null;
+    }
+
+    let next = last === null ? series.date : addDays(last, every);
+
+    // The date may already stand for another occurrence (done early, or twice
+    // in a day).
     while (winners.has(next)) {
-        next = addDays(next, every);
+        next = addDays(next, 1);
     }
 
     return until && next > until ? null : makeOccurrence(series, next);

@@ -99,6 +99,30 @@ describe('derivation', function () {
         expect(pendingDates())->toBe(['2027-01-05']);
     });
 
+    test('first one completed early -> done day + N, before series.date', function () {
+        cut(haircut(['every' => 2], ['date' => '2027-01-01']), '2027-01-01', '2026-12-28T10:00:00.000Z');
+
+        $onDay = app(TaskOccurrences::class)->forUser($this->user, CarbonImmutable::parse('2026-12-28'), CarbonImmutable::parse('2026-12-30'));
+
+        expect(pendingDates())->toBe(['2026-12-30'])
+            ->and($onDay->pluck('date')->all())->toBe(['2026-12-30'])
+            ->and($this->tasks->listTasksIn('2026-12-30'))->toHaveCount(1);
+    });
+
+    test('next date already used -> one day later', function () {
+        cut(haircut(overrides: ['date' => '2027-01-18']), '2027-01-18', '2026-12-28T10:00:00.000Z');
+
+        expect(pendingDates())->toBe(['2027-01-19']);
+    });
+
+    test('until = series.date -> nothing after the first one', function () {
+        $series = haircut(['every' => 2, 'until' => '2027-01-01'], ['date' => '2027-01-01']);
+        expect(pendingDates())->toBe(['2027-01-01']);
+
+        cut($series, '2027-01-01', '2026-12-28T10:00:00.000Z');
+        expect(pendingDates())->toBe([]);
+    });
+
     test('completed twice in one day with N=1', function () {
         $series = haircut(['every' => 1]);
         cut($series, '2026-12-19', '2026-12-19T09:00:00.000Z');
@@ -313,6 +337,18 @@ describe('mutations', function () {
         $this->tasks->setRecurrence($first->id, null);
 
         expect(pendingDates())->toBe([]);
+    });
+
+    test('a future edit on the first one, done early, keeps the next date', function () {
+        $series = haircut(['every' => 2], ['date' => '2027-01-01']);
+        $first = cut($series, '2027-01-01', '2026-12-26T10:00:00.000Z');
+        // Its occurrence date is before the first one's.
+        $second = cut($series, '2026-12-28', '2026-12-28T10:00:00.000Z');
+
+        $item = $this->tasks->updateTask($first->id, ['text' => 'Barber'], Scope::Future);
+
+        expect(stored($second->id)['series_id'])->toBe($item->seriesId())
+            ->and(pendingDates())->toBe(['2026-12-30']);
     });
 
     test('a future edit on a done item keeps a later skipped date skipped', function () {

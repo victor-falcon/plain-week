@@ -97,15 +97,17 @@ converge. Only the winning exception of each `occurrence_date` counts:
 
 - **Pending.** At most one item. If there are live exceptions that are not done, it is the one with the earliest
   `occurrence_date`, at its own `date` (or in Someday). Otherwise it is a virtual occurrence on `date` when there are no
-  exceptions, and else on the later of `date` and the last base day + `every`. The base day of a done exception is the
+  exceptions, and else on the last base day + `every`, which is before `date` when the first one was done early (every 2
+  days from 1 Jan, done on 28 Dec: 30 Dec). So a query for a range cannot skip these series by `date`. The base day of a done exception is the
   local day of its `done_at` (also when it was deleted later; its `occurrence_date` when `done_at` is missing), and that
   of a skipped (deleted) one its `occurrence_date`. While that date is already the `occurrence_date` of an exception,
-  `every` days are added. Past `until` there is none.
+  one day is added. Past `until` there is none, nor when `until` is the series' own `date` and there is an exception:
+  such a series only has room for the first one, and is how a split ends a series for good.
 - **Local day** is the browser's on the client and the stored time zone (`User::timezoneOrDefault()`) on the server.
 - **Projections.** The client also shows the dates that would follow, view-only; the server never returns them.
 - **Splits and rule changes** keep what was done. The old series ends with `until` = its own `date` (it is deleted when no
   exception is left), its undone exceptions are deleted, and a new series starts where the item is shown. A done item
-  becomes the new series' exception on its first date, along with the done and skipped ones after it.
+  becomes the new series' exception on its first date, along with what was done or skipped from its base day on.
 
 The server treats the three fields as plain synced columns (same LWW, same push/pull):
 
@@ -376,7 +378,7 @@ series, whatever their dates, so the queries load them in full for these series.
   completion, and differ from the table below in this: the new series is anchored where the item is shown, not on its
   occurrence date (`repeatAnchor(item, series)` gives the picker that date when the old rule counts from completion); what was done is never deleted, except the
   item the user deletes; and a done item (or one in Someday) stays as it is, as the new series' exception on its anchor,
-  with what was done or skipped after it, so the next date still follows from the last completion. The old series ends
+  with what was done or skipped from its base day on, so the next date still follows from the last completion. The old series ends
   on its own `date`, so that changing its history never brings it back, and is deleted when nothing done is left in it.
   The old row is reused (same id) only when it has no exceptions.
 - **On the series row**, `null` or a rule of another kind applies to the pending item when there are exceptions, and

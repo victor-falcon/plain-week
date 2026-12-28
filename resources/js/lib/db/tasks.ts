@@ -1,6 +1,7 @@
 import { v7 as uuidv7 } from 'uuid';
 import { addDays } from '@/lib/recurrence/dates';
 import {
+    baseDay,
     completionPending,
     countsFromCompletion,
     expandSeries,
@@ -457,10 +458,10 @@ function hiddenOccurrence(item: OccurrenceItem | ExceptionItem): Task {
  * deleted, so nothing stays pending. What was done or skipped after `item`
  * moves to `heir` when given. The row of `item` itself is left to the caller.
  *
- * A series that counts from completion ends on its own date, the earliest
- * `until` allowed, so that a later change to its history does not bring it
- * back; it is deleted when nothing done is left in it. The series row is the
- * last one returned.
+ * A series that counts from completion ends on its own date: with an exception
+ * left it generates nothing more, whatever happens to its history (see
+ * `completionPending`). It is deleted when nothing done is left in it. The
+ * series row is the last one returned.
  */
 async function endKeepingDone(
     series: SeriesItem,
@@ -474,6 +475,12 @@ async function endKeepingDone(
         : await queryExceptions(series.id, from, '9999-12-31');
     // Sorted by occurrence date, like the index they come from.
     const winners = winningExceptions(series.id, exceptions);
+    // Occurrence dates do not follow the order things were done in when the
+    // rule counts from completion, so there the days they count from decide.
+    const isLater = (winner: Task, date: string) =>
+        fromCompletion
+            ? baseDay(winner, date) >= baseDay(item, from)
+            : date > from;
     const taken = new Set([heir?.date]);
     const kept: Task[] = [];
     const rows: Task[] = [];
@@ -485,7 +492,7 @@ async function endKeepingDone(
         const moves =
             heir !== null &&
             winner.id !== item.id &&
-            date > from &&
+            isLater(winner, date) &&
             (winner.done || (fromCompletion && isDeleted));
 
         if (moves) {
@@ -524,17 +531,6 @@ async function endKeepingDone(
             }
         }
     });
-
-    if (
-        fromCompletion &&
-        kept.length > 0 &&
-        from === series.date &&
-        item.kind === 'exception'
-    ) {
-        // The only date the ended series could still generate, now that the
-        // item's row leaves it.
-        rows.push(hiddenOccurrence(item));
-    }
 
     if (fromCompletion ? kept.length === 0 : startsSeries(series, from)) {
         // Backups leave out the exceptions of a deleted series, so what was

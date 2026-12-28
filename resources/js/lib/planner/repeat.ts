@@ -7,6 +7,7 @@ import {
     maxDateKey,
 } from '@/lib/recurrence/dates';
 import {
+    baseDay,
     completionPending,
     countsFromCompletion,
     matchesRule,
@@ -249,9 +250,14 @@ export function nextRepeat(
         !kept &&
         isDone &&
         item.kind === 'exception' &&
-        exceptions.some(
-            (row) => (row.occurrence_date ?? '') > item.occurrenceDate,
-        )
+        exceptions.some((row) => {
+            const date = row.occurrence_date ?? '';
+
+            return countsFromCompletion(series.recurrence)
+                ? date !== item.occurrenceDate &&
+                      baseDay(row, date) >= baseDay(item, item.occurrenceDate)
+                : date > item.occurrenceDate;
+        })
     ) {
         return null;
     }
