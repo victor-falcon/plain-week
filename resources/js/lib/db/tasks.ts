@@ -368,6 +368,23 @@ function newSeries(task: Task, date: string, recurrence: Recurrence): Task {
 }
 
 /**
+ * What a series on fixed dates that is deleted from its first occurrence,
+ * `from`, still has before it (a task done on a day its rule skips), as plain
+ * tasks: backups leave out the exceptions of a deleted series.
+ */
+async function detachedBefore(seriesId: string, from: string): Promise<Task[]> {
+    const earlier = await queryExceptions(
+        seriesId,
+        '0000-01-01',
+        addDays(from, -1),
+    );
+
+    return [...winningExceptions(seriesId, earlier).values()]
+        .filter((row) => row.deleted_at === null)
+        .map(detached);
+}
+
+/**
  * Ends `series` before `from` ("this and all future"): its exceptions dated
  * `from` or later are deleted (except `keepId`), and it gets `until` the day
  * before, or is deleted when nothing would be left (`from` is on or before its
@@ -389,7 +406,12 @@ async function splitSeries(
 
     if (startsSeries(series, from)) {
         if (replacement === null) {
-            return { rows: [...rows, tombstone(series)], successor: null };
+            const earlier = await detachedBefore(series.id, from);
+
+            return {
+                rows: [...rows, ...earlier, tombstone(series)],
+                successor: null,
+            };
         }
 
         const successor: Task = {
@@ -535,7 +557,11 @@ async function endKeepingDone(
     if (fromCompletion ? kept.length === 0 : startsSeries(series, from)) {
         // Backups leave out the exceptions of a deleted series, so what was
         // done stays as plain tasks.
-        return [...rows, ...kept.map(detached), tombstone(series)];
+        const earlier = fromCompletion
+            ? []
+            : await detachedBefore(series.id, from);
+
+        return [...rows, ...earlier, ...kept.map(detached), tombstone(series)];
     }
 
     return [
@@ -552,8 +578,8 @@ async function endKeepingDone(
 }
 
 /**
- * "This and all future" when the old or the new rule counts from completion:
- * `heir`, a new series row anchored where `item` is shown, takes over with
+ * "This and all future" when the old or the new rule counts from completion,
+ * or `item` is done and gets a new rule: `heir`, a new series row anchored where `item` is shown, takes over with
  * `content`, and what was done is kept. An item that is done (or in Someday)
  * becomes the heir's exception on its anchor, so the next date follows from
  * it. The old row takes the heir's place (same id) only when it has no
@@ -1015,7 +1041,9 @@ export function duplicateTask(
  *   plain task.
  *
  * When the old or the new rule counts from completion, what was done is kept
- * and the new series starts where the item is shown (`succeedKeepingDone`). On
+ * and the new series starts where the item is shown (`succeedKeepingDone`). A
+ * done item stays done, on its day, whatever the rule: it becomes the new
+ * series' exception on its anchor (for a plain task, in a new row). On
  * the series row of such a rule that has a history, `null` or a rule of another
  * kind applies to its pending item, 'future'; it is refused once the series
  * has ended.
@@ -1060,12 +1088,12 @@ export function setRecurrence(
                 const { series } = linked;
                 const from = linked.item.occurrenceDate;
                 const fromCompletion = countsFromCompletion(series.recurrence);
+                const countsDone =
+                    fromCompletion || countsFromCompletion(recurrence);
 
-                if (
-                    recurrence !== null &&
-                    (fromCompletion || countsFromCompletion(recurrence))
-                ) {
-                    const anchor = item.date ?? from;
+                if (recurrence !== null && (countsDone || item.done)) {
+                    // Between rules on fixed dates the cadence is kept.
+                    const anchor = countsDone ? (item.date ?? from) : from;
                     const own = newSeries(
                         item,
                         anchor,
@@ -1182,6 +1210,20 @@ export function setRecurrence(
                 done_at: null,
             };
 
+            if (item.done) {
+                // It stays done, as the exception on the anchor. The series
+                // keeps the task's id, so it is not a new task for the free
+                // tier.
+                const done: Task = {
+                    ...fresh(item),
+                    recurrence: null,
+                    series_id: row.id,
+                    occurrence_date: row.date,
+                };
+
+                return { rows: [row, done], result: toItem(done) };
+            }
+
             return { rows: [row], result: representative(row, item.date) };
         },
         options,
@@ -1207,6 +1249,10 @@ export function undoChanges(log: UndoLog): Promise<void> {
                 ([, a], [, b]) => Number(a !== null) - Number(b !== null),
             );
 
+            // Whether the mutations turned this plain task into a series.
+            const madeSeries = (id: string | null) =>
+                id !== null && log.before.get(id)?.recurrence === null;
+
             for (const [id, before] of entries) {
                 const now = await db.tasks.get(id);
 
@@ -1219,6 +1265,10 @@ export function undoChanges(log: UndoLog): Promise<void> {
                         ...before,
                         updated_at: nextTimestamp(now.updated_at),
                     });
+                } else if (madeSeries(now.series_id)) {
+                    // Not an exception of the row put back, or it would hide
+                    // an occurrence if that task repeats again.
+                    rows.push(tombstone(detached(now)));
                 } else {
                     rows.push(...(await unwritten(now)));
                 }

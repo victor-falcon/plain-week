@@ -327,7 +327,8 @@ final class TaskRepository
      *   date; with a rule it starts a new, independent series on that date, with null it becomes a plain task.
      *
      * When the old or the new rule counts from completion, what was done is kept as history and the new series starts
-     * where the item is shown ({@see succeedKeepingDone}). On the series row of such a rule that has a history, null or
+     * where the item is shown ({@see succeedKeepingDone}). A done item stays done, on its day, whatever the rule: it
+     * becomes the new series' exception on its anchor (for a plain task, in a new row). On the series row of such a rule that has a history, null or
      * a rule of another kind applies to its pending item, `future`.
      *
      * Returns what now stands for the item: its occurrence on the anchor date when the rule produces one, else the
@@ -356,8 +357,11 @@ final class TaskRepository
                 $from = (string) $item->occurrenceDate();
                 $fromCompletion = RecurrenceRule::countsFromCompletion($series['recurrence']);
 
-                if ($recurrence !== null && ($fromCompletion || $toCompletion)) {
-                    $anchor = $item->task['date'] ?? $from;
+                $countsDone = $fromCompletion || $toCompletion;
+
+                if ($recurrence !== null && ($countsDone || $item->task['done'])) {
+                    // Between rules on fixed dates the cadence is kept.
+                    $anchor = $countsDone ? ($item->task['date'] ?? $from) : $from;
                     $rule = RecurrenceRule::normalize($recurrence, $anchor);
 
                     $own = $this->newSeries($item->task, $anchor, $rule);
@@ -438,6 +442,19 @@ final class TaskRepository
                 'done' => false,
                 'done_at' => null,
             ];
+
+            if ($item->task['done']) {
+                // It stays done, as the exception on the anchor. The series keeps the task's id, so it is not a new
+                // task for the free tier.
+                $done = [
+                    ...$this->fresh($item->task),
+                    'recurrence' => null,
+                    'series_id' => $row['id'],
+                    'occurrence_date' => $row['date'],
+                ];
+
+                return [[$row, $done], PlannerItem::fromRow($done)];
+            }
 
             return [[$row], $this->representative($row, $item->task['date'])];
         });
@@ -900,6 +917,27 @@ final class TaskRepository
     }
 
     /**
+     * What a series on fixed dates that is deleted from its first occurrence, `$from`, still has before it (a task done
+     * on a day its rule skips), as plain tasks: backups leave out the exceptions of a deleted series.
+     *
+     * @return list<TaskRecord>
+     */
+    private function detachedBefore(string $seriesId, string $from): array
+    {
+        $byDate = [];
+
+        foreach ($this->queries->exceptions($seriesId) as $row) {
+            if ($row['occurrence_date'] < $from) {
+                $byDate[(string) $row['occurrence_date']][] = $row;
+            }
+        }
+
+        $winners = array_map(TaskImport::winningException(...), array_values($byDate));
+
+        return array_map($this->detached(...), array_values(array_filter($winners, fn (array $row) => $row['deleted_at'] === null)));
+    }
+
+    /**
      * Ends `$series` before `$from` ("this and all future"): its exceptions dated `$from` or later are deleted (except
      * `$keepId`), and it gets `until` the day before, or is deleted when nothing would be left (`$from` is on or before
      * its first occurrence). `$replacement`, a series row with a new id, takes over from `$from`; when the old series
@@ -922,7 +960,7 @@ final class TaskRepository
 
         if (RecurrenceRule::startsSeries($recurrence, (string) $series['date'], $from)) {
             if ($replacement === null) {
-                return [[...$rows, $this->tombstone($series)], null];
+                return [[...$rows, ...$this->detachedBefore($series['id'], $from), $this->tombstone($series)], null];
             }
 
             $successor = [
@@ -945,8 +983,8 @@ final class TaskRepository
     }
 
     /**
-     * "This and all future" when the old or the new rule counts from completion: `$heir`, a new series row anchored where
-     * `$item` is shown, takes over from `$series` with `$content`, and what was done is kept. An item that is done (or
+     * "This and all future" when the old or the new rule counts from completion, or `$item` is done and gets a new
+     * rule: `$heir`, a new series row anchored where `$item` is shown, takes over from `$series` with `$content`, and what was done is kept. An item that is done (or
      * in Someday) becomes the heir's exception on its anchor, so the next date follows from it. The old row takes the
      * heir's place (same id) only when it has no exceptions, since those would count for the heir's dates.
      *
@@ -1081,7 +1119,9 @@ final class TaskRepository
 
         if (! $ended) {
             // Backups leave out the exceptions of a deleted series, so what was done stays as plain tasks.
-            return [...$rows, ...array_map($this->detached(...), $kept), $this->tombstone($series)];
+            $earlier = $fromCompletion ? [] : $this->detachedBefore($series['id'], $from);
+
+            return [...$rows, ...$earlier, ...array_map($this->detached(...), $kept), $this->tombstone($series)];
         }
 
         return [...$rows, [

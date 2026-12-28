@@ -400,3 +400,103 @@ describe('mutations', function () {
             ->and(TaskRepository::for($other)->listTasksIn('2027-01-18'))->toHaveCount(1);
     });
 });
+
+// Same names as the client's cases (resources/js/lib/db/completion.test.ts); undo only exists there.
+describe('a done task that is given a rule', function () {
+    beforeEach(function () {
+        $this->monthly = ['type' => 'monthly', 'day' => 5];
+        // A plain task on 19 Dec, done on 28 Dec.
+        $this->donePlain = function (): array {
+            $task = $this->tasks->createTask(['text' => 'Haircut', 'date' => '2026-12-19']);
+
+            return $this->tasks->toggleDone($task['id'])->task;
+        };
+        // Everything shown until the end of February, by date (✓ done).
+        $this->shown = fn (): array => app(TaskOccurrences::class)
+            ->forUser($this->user, CarbonImmutable::parse('2026-12-01'), CarbonImmutable::parse('2027-02-28'))
+            ->sortBy('date')
+            ->map(fn (Occurrence $item) => ($item->done ? '✓' : '').$item->date)
+            ->values()
+            ->all();
+    });
+
+    test('stays done and counts a completion rule from the day it was done', function () {
+        $task = ($this->donePlain)();
+        $item = $this->tasks->setRecurrence($task['id'], HAIRCUT);
+
+        expect($item->kind)->toBe(ItemKind::Exception)
+            ->and($item->task)->toMatchArray([
+                'series_id' => $task['id'], 'occurrence_date' => '2026-12-19', 'date' => '2026-12-19',
+                'done' => true, 'done_at' => $task['done_at'],
+            ])
+            ->and(($this->shown)())->toBe(['✓2026-12-19', '2027-01-18'])
+            ->and(Task::count())->toBe(2)
+            // Not a new task for the free tier.
+            ->and(Task::query()->findOrFail($item->id())->counted_at)->toBeNull();
+    });
+
+    test('counts from its own date when done_at is missing', function () {
+        $task = ($this->donePlain)();
+        Task::query()->whereKey($task['id'])->update(['done_at' => null]);
+        $this->tasks->setRecurrence($task['id'], HAIRCUT);
+
+        expect(($this->shown)())->toBe(['✓2026-12-19', '2027-01-09']);
+    });
+
+    test('stays done in a scheduled series that turns to completion', function () {
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 7]]);
+        $this->tasks->toggleDone("{$series->id}:2026-12-19");
+        $this->tasks->moveTask("{$series->id}:2026-12-26", '2026-12-28');
+        // A later one was changed, but not done.
+        $this->tasks->updateTask("{$series->id}:2027-01-02", ['notes' => 'Short']);
+        $done = $this->tasks->toggleDone("{$series->id}:2026-12-26");
+
+        $item = $this->tasks->setRecurrence($done->id(), HAIRCUT);
+
+        expect($item->id())->toBe($done->id())
+            ->and($item->task)->toMatchArray(['done' => true, 'date' => '2026-12-28', 'done_at' => $done->task['done_at']])
+            ->and(($this->shown)())->toBe(['✓2026-12-19', '✓2026-12-28', '2027-01-18']);
+    });
+
+    test('stays done with a rule on fixed dates', function () {
+        $task = ($this->donePlain)();
+        $item = $this->tasks->setRecurrence($task['id'], ['type' => 'daily', 'every' => 7, 'until' => '2027-01-02']);
+
+        expect($item->task)->toMatchArray(['done' => true, 'done_at' => $task['done_at']])
+            ->and(($this->shown)())->toBe(['✓2026-12-19', '2026-12-26', '2027-01-02']);
+    });
+
+    test('keeps its day when the rule skips it', function () {
+        $this->tasks->setRecurrence(($this->donePlain)()['id'], $this->monthly);
+
+        expect(($this->shown)())->toBe(['✓2026-12-19', '2027-01-05', '2027-02-05']);
+    });
+
+    test('stays when its series is deleted from the first date of a rule that skips its day', function () {
+        $task = ($this->donePlain)();
+        $done = $this->tasks->setRecurrence($task['id'], $this->monthly);
+        $this->tasks->deleteTask("{$task['id']}:2027-01-05", Scope::Future);
+
+        expect(stored($done->id()))->series_id->toBeNull()->deleted_at->toBeNull()
+            ->and(($this->shown)())->toBe(['✓2026-12-19']);
+    });
+
+    test('stays done when a scheduled series gets another rule on fixed dates', function () {
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 7]]);
+        $done = $this->tasks->toggleDone("{$series->id}:2026-12-19");
+        $this->tasks->toggleDone("{$series->id}:2026-12-26");
+
+        $item = $this->tasks->setRecurrence($done->id(), $this->monthly);
+
+        expect($item->id())->toBe($done->id())->and($item->task['done'])->toBeTrue()
+            ->and(($this->shown)())->toBe(['✓2026-12-19', '✓2026-12-26', '2027-01-05', '2027-02-05']);
+    });
+
+    test('stays done when only it leaves for a rule on fixed dates', function () {
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 7, 'until' => '2026-12-26']]);
+        $done = $this->tasks->toggleDone("{$series->id}:2026-12-19");
+        $this->tasks->setRecurrence($done->id(), $this->monthly, Scope::This);
+
+        expect(($this->shown)())->toBe(['✓2026-12-19', '2026-12-26', '2027-01-05', '2027-02-05']);
+    });
+});

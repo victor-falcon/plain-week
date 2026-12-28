@@ -525,6 +525,182 @@ describe('splitting', () => {
     });
 });
 
+// Same names as the server's cases (tests/Feature/Tasks/CompletionRecurrenceTest.php).
+describe('a done task that is given a rule', () => {
+    /** A plain task on 19 Dec, done on 28 Dec. */
+    async function donePlain(): Promise<Task> {
+        const task = await createTask({ text: 'Haircut', date: ANCHOR });
+
+        return (await toggleDone(task.id)) as Task;
+    }
+
+    const EVERY_WEEK: Recurrence = { type: 'daily', every: 7 };
+    const MONTHLY: Recurrence = { type: 'monthly', day: 5 };
+
+    it('stays done and counts a completion rule from the day it was done', async () => {
+        const task = await donePlain();
+        const result = await setRecurrence(task.id, EVERY_21);
+
+        expect(result).toMatchObject({
+            kind: 'exception',
+            seriesId: task.id,
+            occurrence_date: ANCHOR,
+            date: ANCHOR,
+            done: true,
+            done_at: task.done_at,
+        });
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            `Haircut@${NEXT}`,
+        ]);
+        expect(await db.tasks.count()).toBe(2);
+    });
+
+    it('counts from its own date when done_at is missing', async () => {
+        const task = await donePlain();
+
+        await db.tasks.update(task.id, { done_at: null });
+        await setRecurrence(task.id, EVERY_21);
+
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            'Haircut@2027-01-09',
+        ]);
+    });
+
+    it('stays done in a scheduled series that turns to completion', async () => {
+        const id = await haircut(EVERY_WEEK);
+
+        await toggleDone(occurrenceId(id, ANCHOR));
+        await moveTask(occurrenceId(id, '2026-12-26'), { date: TODAY });
+        // A later one was changed, but not done.
+        await updateTask(occurrenceId(id, '2027-01-02'), { notes: 'Short' });
+
+        const done = (await toggleDone(occurrenceId(id, '2026-12-26'))) as Task;
+        const result = await setRecurrence(done.id, EVERY_21);
+
+        expect(result).toMatchObject({
+            id: done.id,
+            done: true,
+            date: TODAY,
+            done_at: done.done_at,
+        });
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            `Haircut✓@${TODAY}`,
+            `Haircut@${NEXT}`,
+        ]);
+    });
+
+    it('stays done with a rule on fixed dates', async () => {
+        const task = await donePlain();
+        const result = await setRecurrence(task.id, {
+            ...EVERY_WEEK,
+            until: '2027-01-02',
+        });
+
+        expect(result).toMatchObject({ done: true, done_at: task.done_at });
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            'Haircut@2026-12-26',
+            'Haircut@2027-01-02',
+        ]);
+    });
+
+    it('keeps its day when the rule skips it', async () => {
+        const task = await donePlain();
+
+        await setRecurrence(task.id, MONTHLY);
+
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            'Haircut@2027-01-05',
+            'Haircut@2027-02-05',
+        ]);
+    });
+
+    it('stays when its series is deleted from the first date of a rule that skips its day', async () => {
+        const task = await donePlain();
+        const done = await setRecurrence(task.id, MONTHLY);
+
+        await deleteTask(occurrenceId(task.id, '2027-01-05'), {
+            scope: 'future',
+        });
+
+        expect(await db.tasks.get(done.id)).toMatchObject({
+            series_id: null,
+            deleted_at: null,
+        });
+        expect(await shown()).toEqual([`Haircut✓@${ANCHOR}`]);
+    });
+
+    it('stays done when a scheduled series gets another rule on fixed dates', async () => {
+        const id = await haircut(EVERY_WEEK);
+        const done = await toggleDone(occurrenceId(id, ANCHOR));
+
+        await toggleDone(occurrenceId(id, '2026-12-26'));
+
+        const result = await setRecurrence(done.id, MONTHLY);
+
+        expect(result).toMatchObject({ id: done.id, done: true });
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            'Haircut✓@2026-12-26',
+            'Haircut@2027-01-05',
+            'Haircut@2027-02-05',
+        ]);
+    });
+
+    it('stays done when only it leaves for a rule on fixed dates', async () => {
+        const id = await haircut({ ...EVERY_WEEK, until: '2026-12-26' });
+        const done = await toggleDone(occurrenceId(id, ANCHOR));
+
+        await setRecurrence(done.id, MONTHLY, { scope: 'this' });
+
+        expect(await shown()).toEqual([
+            `Haircut✓@${ANCHOR}`,
+            'Haircut@2026-12-26',
+            'Haircut@2027-01-05',
+            'Haircut@2027-02-05',
+        ]);
+    });
+
+    it('is as it was after undoing the rule, and can get one again', async () => {
+        const task = await donePlain();
+        const undo = createUndoLog();
+        const before = await db.tasks.get(task.id);
+
+        await setRecurrence(task.id, EVERY_21, { undo });
+        await undoChanges(undo);
+
+        expect(await db.tasks.get(task.id)).toEqual({
+            ...before,
+            updated_at: expect.any(String),
+        });
+        expect(await shown()).toEqual([`Haircut✓@${ANCHOR}`]);
+
+        // What the undo leaves behind does not hide the first one.
+        await toggleDone(task.id);
+        await setRecurrence(task.id, EVERY_21);
+        expect(await shown()).toEqual([`Haircut@${ANCHOR}`]);
+    });
+
+    it('is as it was after undoing the change of a scheduled series', async () => {
+        const id = await haircut(EVERY_WEEK);
+        const done = await toggleDone(occurrenceId(id, ANCHOR));
+        const before = await shown();
+
+        for (const rule of [EVERY_21, MONTHLY]) {
+            const undo = createUndoLog();
+
+            await setRecurrence(done.id, rule, { undo });
+            expect(await shown()).not.toEqual(before);
+            await undoChanges(undo);
+            expect(await shown()).toEqual(before);
+        }
+    });
+});
+
 describe('deleting the series', () => {
     it('undoes a delete of a done item and all future', async () => {
         const id = await haircut();

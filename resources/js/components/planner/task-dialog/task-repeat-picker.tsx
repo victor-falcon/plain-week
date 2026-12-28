@@ -547,7 +547,7 @@ function NextNote({ rule }: { rule: Recurrence | null }) {
     const date = formatLongDate(next.date);
 
     if (doneOn === null) {
-        return rule.from === undefined && !(task.done && series)
+        return rule.from === undefined && !task.done
             ? t('task.repeatNextScheduled', { date })
             : t('task.repeatNextDone', { date });
     }
