@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-28
+
 ### Added
 
 - **Repeat a task a number of days after you complete it.** A daily repeat can now count from "Completion" instead of the
@@ -782,7 +784,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.14...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.15...HEAD
+[0.4.15]: https://github.com/victor-falcon/plain-week/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/victor-falcon/plain-week/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/victor-falcon/plain-week/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/victor-falcon/plain-week/compare/v0.4.11...v0.4.12
