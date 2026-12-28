@@ -7,6 +7,7 @@ import {
     queryWeekTasks,
 } from '@/lib/db/queries';
 import type { SomedayTasks, WeekTasks } from '@/lib/db/queries';
+import { useToday } from '@/hooks/use-today';
 import { somedayArchiveWeek } from '@/lib/planner/week';
 import type { PlannerTask, SeriesItem } from '@/lib/recurrence/expand';
 
@@ -15,11 +16,21 @@ export type { SomedayTasks, WeekTasks } from '@/lib/db/queries';
 /**
  * Live tasks of the seven days starting at `weekStart`, keyed by 'YYYY-MM-DD'
  * and sorted, with the occurrences of recurring tasks. `undefined` only while the first local read is in progress.
+ * With `projections`, also the `projected` occurrences of series that count
+ * from completion; they are view only and follow today as it rolls over.
  */
-export function useWeekTasks(weekStart: Date): WeekTasks | undefined {
+export function useWeekTasks(
+    weekStart: Date,
+    { projections = false }: { projections?: boolean } = {},
+): WeekTasks | undefined {
     const firstDay = toDateKey(weekStart);
+    const today = useToday();
+    const projectFrom = projections ? today : undefined;
 
-    return useLiveQuery(() => queryWeekTasks(firstDay), [firstDay]);
+    return useLiveQuery(
+        () => queryWeekTasks(firstDay, { projectFrom }),
+        [firstDay, projectFrom],
+    );
 }
 
 /**

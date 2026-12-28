@@ -1,3 +1,4 @@
+import { countsFromCompletion } from '@/lib/recurrence/expand';
 import { onLocalChange } from '@/lib/db/changes';
 import {
     allTables,
@@ -197,6 +198,40 @@ function lastWriteWins<T extends { updated_at: string }>(
     });
 
     return { toPut, toUnqueue };
+}
+
+/**
+ * What to write, besides last-write-wins, when pulling again after an update
+ * from an older sync format:
+ *
+ * - A local task without a pending change takes the server's row even if it is
+ *   newer: that is an edit the server refused from the older format.
+ * - A pending change to a series the older format showed without `from` gets
+ *   it back, so pushing the change does not strip it.
+ */
+function repairedTasks(
+    remotes: Task[],
+    locals: Array<Task | undefined>,
+    pending: Array<OutboxEntry | undefined>,
+): Task[] {
+    return remotes.flatMap((remote, i) => {
+        const local = locals[i];
+
+        if (!local || !pending[i]) {
+            return [remote];
+        }
+
+        return countsFromCompletion(remote.recurrence) &&
+            local.recurrence?.type === 'daily' &&
+            compareTimestamps(local.updated_at, remote.updated_at) >= 0
+            ? [
+                  {
+                      ...local,
+                      recurrence: { ...local.recurrence, from: 'completion' },
+                  },
+              ]
+            : [];
+    });
 }
 
 /**
@@ -550,6 +585,13 @@ export class SyncEngine {
 
         try {
             await this.claimDatabase(generation);
+
+            // After an update, read what the older format could not before
+            // pushing changes made on top of it (see `repairedTasks`).
+            if ((await this.storedCursor()).refetch) {
+                await this.pull(generation);
+            }
+
             await this.push(generation);
             await this.pull(generation);
             this.resetBackoff();
@@ -958,7 +1000,8 @@ export class SyncEngine {
 
     private async pull(generation: number): Promise<void> {
         const { db } = this;
-        let cursor = await this.storedCursor();
+        const { cursor: stored, refetch } = await this.storedCursor();
+        let cursor = stored;
 
         for (;;) {
             this.assertCurrent(generation);
@@ -976,11 +1019,17 @@ export class SyncEngine {
                     (page.labels ?? [])
                         .map(toLabel)
                         .filter((label): label is TaskLabel => label !== null),
+                    refetch,
                 );
-                await db.meta.bulkPut([
-                    { key: 'cursor', value: next },
-                    { key: 'cursor_format', value: SYNC_FORMAT },
-                ]);
+                await db.meta.put({ key: 'cursor', value: next });
+
+                // Until the last page, an interrupted refetch starts over.
+                if (!refetch || !page.has_more) {
+                    await db.meta.put({
+                        key: 'cursor_format',
+                        value: SYNC_FORMAT,
+                    });
+                }
             });
 
             if (!page.has_more || next <= cursor) {
@@ -993,27 +1042,35 @@ export class SyncEngine {
 
     /**
      * Where the next pull starts. A cursor stored by an older format starts
-     * over once: the server held back rows that format could not read (a
-     * v0.0.3 client never got daily series), and they are below that cursor.
+     * over once (`refetch`): the server held back or simplified rows that
+     * format could not read (a v0.0.3 client never got daily series), and they
+     * are below that cursor.
      */
-    private async storedCursor(): Promise<number> {
+    private async storedCursor(): Promise<{
+        cursor: number;
+        refetch: boolean;
+    }> {
         const [cursor, format] = await this.db.meta.bulkGet([
             'cursor',
             'cursor_format',
         ]);
 
-        return format?.value === SYNC_FORMAT ? Number(cursor?.value ?? 0) : 0;
+        return format?.value === SYNC_FORMAT
+            ? { cursor: Number(cursor?.value ?? 0), refetch: false }
+            : { cursor: 0, refetch: cursor !== undefined };
     }
 
     /**
      * Last-write-wins. A remote record replaces the local one when it is newer,
      * or equally new and the local one has no pending change. A pending local
      * change that is older than the remote one would lose on the server anyway,
-     * so it is dropped to keep both sides converged.
+     * so it is dropped to keep both sides converged. `refetch` adds
+     * `repairedTasks`.
      */
     private async applyRemote(
         remoteTasks: Task[],
         remoteLabels: TaskLabel[],
+        refetch: boolean,
     ): Promise<void> {
         // Every await stays here, in the caller's transaction: a nested async
         // helper could resume outside its zone (see `clearAllTables`).
@@ -1038,7 +1095,11 @@ export class SyncEngine {
             pending.slice(taskIds.length),
         );
 
-        await db.tasks.bulkPut(tasks.toPut);
+        const repaired = refetch
+            ? repairedTasks(remoteTasks, localTasks, pending)
+            : [];
+
+        await db.tasks.bulkPut([...tasks.toPut, ...repaired]);
         await db.labels.bulkPut(labels.toPut);
         await db.outbox.bulkDelete([...tasks.toUnqueue, ...labels.toUnqueue]);
     }

@@ -76,7 +76,7 @@ const SELECTED_CLASS =
  */
 export function TaskRepeatPicker() {
     const { task, series, recurring, write, askScope } = useTaskEditor();
-    const anchor = repeatAnchor(task);
+    const anchor = repeatAnchor(task, series);
     const current = series?.recurrence ?? null;
     const picker = useToolbarPicker('repeat');
     const disabled = !canRepeat(task, series);

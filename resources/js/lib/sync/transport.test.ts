@@ -33,7 +33,7 @@ describe('parseRetryAfter', () => {
 describe('syncHeaders', () => {
     it('sends the sync format and the browser’s time zone', () => {
         expect(syncHeaders()).toEqual({
-            'X-Sync-Format': '3',
+            'X-Sync-Format': '4',
             'X-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
         });
     });
@@ -43,7 +43,7 @@ describe('syncHeaders', () => {
             throw new RangeError('No time zone data');
         });
 
-        expect(syncHeaders()).toEqual({ 'X-Sync-Format': '3' });
+        expect(syncHeaders()).toEqual({ 'X-Sync-Format': '4' });
     });
 });
 
@@ -63,7 +63,7 @@ describe('fetchTransport', () => {
         ][]) {
             const headers = new Headers(init.headers);
 
-            expect(headers.get('X-Sync-Format')).toBe('3');
+            expect(headers.get('X-Sync-Format')).toBe('4');
             expect(headers.get('X-Timezone')).toBe(
                 Intl.DateTimeFormat().resolvedOptions().timeZone,
             );

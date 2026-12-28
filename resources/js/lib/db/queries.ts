@@ -1,12 +1,18 @@
 import {
+    completionPending,
+    countsFromCompletion,
     expandSeries,
-    makeOccurrence,
-    occursOn,
     parseOccurrenceId,
     toItem,
     winningException,
 } from '@/lib/recurrence/expand';
-import type { PlannerTask, SeriesItem } from '@/lib/recurrence/expand';
+import type {
+    ExceptionItem,
+    ExpandOptions,
+    OccurrenceItem,
+    PlannerTask,
+    SeriesItem,
+} from '@/lib/recurrence/expand';
 import { db } from './database';
 import { demoIds } from './demo';
 import { parseDateKey, weekDateKeys } from './dates';
@@ -53,11 +59,8 @@ function isLive(task: Task): boolean {
     return task.deleted_at === null;
 }
 
-/** Live series rows that can generate an occurrence in the range. */
-async function querySeriesInRange(
-    rangeStart: string,
-    rangeEnd: string,
-): Promise<SeriesItem[]> {
+/** Every live series row. */
+async function queryLiveSeries(): Promise<SeriesItem[]> {
     const rows = await db.tasks
         .where('recurrence.type')
         .anyOf(['daily', 'weekly', 'monthly'])
@@ -66,12 +69,19 @@ async function querySeriesInRange(
     return rows
         .filter(isLive)
         .map(toItem)
-        .filter(
-            (item): item is SeriesItem =>
-                item.kind === 'series' &&
-                item.date <= rangeEnd &&
-                (item.recurrence.until ?? rangeStart) >= rangeStart,
-        );
+        .filter((item): item is SeriesItem => item.kind === 'series');
+}
+
+/** Live series rows that can generate an occurrence in the range. */
+async function querySeriesInRange(
+    rangeStart: string,
+    rangeEnd: string,
+): Promise<SeriesItem[]> {
+    return (await queryLiveSeries()).filter(
+        (item) =>
+            item.date <= rangeEnd &&
+            (item.recurrence.until ?? rangeStart) >= rangeStart,
+    );
 }
 
 /** Every exception row (deleted too) of a series for the given dates. */
@@ -89,6 +99,64 @@ export function queryExceptions(
 /** Every exception row (deleted too) of a series. */
 export function queryAllExceptions(seriesId: string): Promise<Task[]> {
     return queryExceptions(seriesId, '0000-01-01', '9999-12-31');
+}
+
+/**
+ * The exceptions `expandSeries` needs for a range: a series that counts from
+ * completion derives its next date from all of them.
+ */
+function exceptionsToExpand(
+    series: SeriesItem,
+    rangeStart: string,
+    rangeEnd: string,
+): Promise<Task[]> {
+    return countsFromCompletion(series.recurrence)
+        ? queryAllExceptions(series.id)
+        : queryExceptions(series.id, rangeStart, rangeEnd);
+}
+
+/** The pending item of every live series that counts from completion. */
+export async function queryCompletionPending(): Promise<
+    Array<{ series: SeriesItem; item: OccurrenceItem | ExceptionItem }>
+> {
+    const all = (await queryLiveSeries()).filter((series) =>
+        countsFromCompletion(series.recurrence),
+    );
+    const pending = await Promise.all(
+        all.map(async (series) => ({
+            series,
+            item: completionPending(
+                series,
+                await queryAllExceptions(series.id),
+            ),
+        })),
+    );
+
+    return pending.flatMap(({ series, item }) =>
+        item === null ? [] : [{ series, item }],
+    );
+}
+
+/**
+ * Where the series of `item` goes on after `item` was completed: the date of
+ * its pending item. `null` when the series is over, its pending item is in
+ * Someday, or it does not count from completion.
+ */
+export async function queryNextPendingDate(
+    item: PlannerTask,
+): Promise<string | null> {
+    const series = await getSeries(item);
+
+    if (series === null || !countsFromCompletion(series.recurrence)) {
+        return null;
+    }
+
+    const pending = completionPending(
+        series,
+        await queryAllExceptions(series.id),
+    );
+
+    return pending?.date ?? null;
 }
 
 /**
@@ -127,11 +195,12 @@ async function shownItems(rows: Task[]): Promise<PlannerTask[]> {
 /**
  * Live items dated `rangeStart`–`rangeEnd` (inclusive), unsorted: plain
  * tasks, exceptions and the occurrences series generate there. Series rows
- * themselves are left out.
+ * themselves are left out, and so are projections unless asked for.
  */
 export async function queryRangeItems(
     rangeStart: string,
     rangeEnd: string,
+    options: ExpandOptions = {},
 ): Promise<PlannerTask[]> {
     const [rows, series] = await Promise.all([
         db.tasks
@@ -148,9 +217,10 @@ export async function queryRangeItems(
         series.map(async (item) =>
             expandSeries(
                 item,
-                await queryExceptions(item.id, rangeStart, rangeEnd),
+                await exceptionsToExpand(item, rangeStart, rangeEnd),
                 rangeStart,
                 rangeEnd,
+                options,
             ),
         ),
     );
@@ -181,9 +251,12 @@ export async function queryListTasks(
  * included, grouped and in display order: timed tasks first by time, then the
  * rest by position.
  */
-export async function queryWeekTasks(firstDay: string): Promise<WeekTasks> {
+export async function queryWeekTasks(
+    firstDay: string,
+    options: ExpandOptions = {},
+): Promise<WeekTasks> {
     const days = weekDateKeys(parseDateKey(firstDay));
-    const items = await queryRangeItems(days[0], days[6]);
+    const items = await queryRangeItems(days[0], days[6], options);
 
     return Object.fromEntries(
         days.map((day) => [
@@ -234,9 +307,13 @@ export async function querySeries(id: string): Promise<SeriesItem | null> {
  * A live item by id, or null when it does not exist or was deleted. The id
  * may be a row id or an occurrence id (`${seriesId}:${date}`); an occurrence
  * that has an exception row resolves to that row, so an id taken from the
- * screen keeps working after its first change.
+ * screen keeps working after its first change. The id of a projection resolves
+ * only with `projectFrom`.
  */
-export async function queryTask(id: string): Promise<PlannerTask | null> {
+export async function queryTask(
+    id: string,
+    options: ExpandOptions = {},
+): Promise<PlannerTask | null> {
     const occurrence = parseOccurrenceId(id);
 
     if (occurrence === null) {
@@ -258,9 +335,16 @@ export async function queryTask(id: string): Promise<PlannerTask | null> {
         return isLive(exception) ? toItem(exception) : null;
     }
 
-    return occursOn(series, occurrence.date)
-        ? makeOccurrence(series, occurrence.date)
-        : null;
+    const { date } = occurrence;
+    const items = expandSeries(
+        series,
+        await exceptionsToExpand(series, date, date),
+        date,
+        date,
+        options,
+    );
+
+    return items.find((item) => item.kind === 'occurrence') ?? null;
 }
 
 /** The series an occurrence or exception belongs to (a series: itself). */

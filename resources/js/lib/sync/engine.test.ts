@@ -203,7 +203,7 @@ describe('pull', () => {
             new Set(server.requests.map((r) => r.url.split('?')[0])),
         ).toEqual(new Set(['/sync/push', '/sync/pull']));
         server.requests.forEach(({ init }) =>
-            expect(new Headers(init?.headers).get('X-Sync-Format')).toBe('3'),
+            expect(new Headers(init?.headers).get('X-Sync-Format')).toBe('4'),
         );
     });
 
@@ -227,11 +227,80 @@ describe('pull', () => {
             type: 'daily',
             every: 21,
         });
-        expect((await db.meta.get('cursor_format'))?.value).toBe(3);
+        expect((await db.meta.get('cursor_format'))?.value).toBe(4);
 
         await engine.sync();
 
         expect(server.requests.at(-1)?.url).toContain('cursor=2');
+    });
+
+    it('takes `from` on an update from format 3, though the copy it holds is as new', async () => {
+        const series = makeTask({
+            text: 'Haircut',
+            recurrence: { type: 'daily', every: 21, from: 'completion' },
+        });
+        // Edited on format 3: the server refused the push.
+        const refused = makeTask({ ...series, id: crypto.randomUUID() });
+        const plain: Task['recurrence'] = { type: 'daily', every: 21 };
+
+        server.seed(series);
+        server.seed(refused);
+        await db.tasks.bulkPut([
+            { ...series, recurrence: plain },
+            {
+                ...refused,
+                text: 'Refused edit',
+                recurrence: plain,
+                updated_at: '2026-10-12T11:00:00.000Z',
+            },
+        ]);
+        await db.meta.bulkPut([
+            { key: 'user_id', value: '1' },
+            { key: 'cursor', value: 2 },
+            { key: 'cursor_format', value: 3 },
+        ]);
+
+        await startAndSync();
+
+        expect((await db.tasks.get(series.id))?.recurrence).toEqual(
+            series.recurrence,
+        );
+        expect(await db.tasks.get(refused.id)).toMatchObject({
+            text: 'Haircut',
+            recurrence: series.recurrence,
+        });
+    });
+
+    it('keeps `from` when an edit made on format 3 is still pending', async () => {
+        const series = makeTask({
+            text: 'Haircut',
+            recurrence: { type: 'daily', every: 21, from: 'completion' },
+        });
+
+        server.seed(series);
+        await db.tasks.put({
+            ...series,
+            text: 'Barber',
+            recurrence: { type: 'daily', every: 30 },
+            updated_at: '2026-10-12T11:00:00.000Z',
+        });
+        await db.outbox.put({ task_id: series.id, revision: 1 });
+        await db.meta.bulkPut([
+            { key: 'user_id', value: '1' },
+            { key: 'cursor', value: 1 },
+            { key: 'cursor_format', value: 3 },
+        ]);
+
+        await startAndSync();
+
+        const expected = {
+            text: 'Barber',
+            recurrence: { type: 'daily', every: 30, from: 'completion' },
+        };
+
+        expect(server.rows.get(series.id)).toMatchObject(expected);
+        expect(await db.tasks.get(series.id)).toMatchObject(expected);
+        expect(await db.outbox.count()).toBe(0);
     });
 
     it('applies remote records with last-write-wins', async () => {
