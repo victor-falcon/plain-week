@@ -1,6 +1,6 @@
 import type { IsoWeekday, Recurrence } from '@/lib/db/types';
 import { dayOfMonth, isoWeekday } from '@/lib/recurrence/dates';
-import { startsSeries } from '@/lib/recurrence/expand';
+import { countsFromCompletion, startsSeries } from '@/lib/recurrence/expand';
 import type { PlannerTask, SeriesItem } from '@/lib/recurrence/expand';
 import { t } from '@/lib/i18n';
 import { dateFormat, formatShortDate } from './format';
@@ -28,13 +28,21 @@ export function weekdayName(
 
 /**
  * The date a new rule starts from: for an occurrence or exception, the date
- * it was generated for (a new rule splits its series there); for anything
- * else, its own date. `null` for a Someday task, which cannot repeat.
+ * it was generated for (a new rule splits its series there), or where it is
+ * now when its `series` counts from completion; for anything else, its own
+ * date. `null` for a Someday task, which cannot repeat.
  */
-export function repeatAnchor(item: PlannerTask): string | null {
-    return item.kind === 'occurrence' || item.kind === 'exception'
-        ? item.occurrenceDate
-        : item.date;
+export function repeatAnchor(
+    item: PlannerTask,
+    series: SeriesItem | null = null,
+): string | null {
+    if (item.kind !== 'occurrence' && item.kind !== 'exception') {
+        return item.date;
+    }
+
+    return series && countsFromCompletion(series.recurrence)
+        ? (item.date ?? item.occurrenceDate)
+        : item.occurrenceDate;
 }
 
 /**
@@ -79,6 +87,8 @@ export type RepeatDraft = {
     kind: 'never' | 'daily' | 'weekly' | 'monthly';
     /** Days between occurrences of a daily rule. */
     every: number;
+    /** What a daily rule counts from; `null` is the scheduled date. */
+    from: 'completion' | null;
     weekdays: IsoWeekday[];
     day: number;
     until: string | null;
@@ -99,13 +109,19 @@ export function repeatDraft(
     const draft: RepeatDraft = {
         kind: 'never',
         every: DEFAULT_EVERY_DAYS,
+        from: null,
         weekdays: [isoWeekday(anchor)],
         day: dayOfMonth(anchor),
         until: current?.until ?? null,
     };
 
     if (current?.type === 'daily') {
-        return { ...draft, kind: 'daily', every: current.every };
+        return {
+            ...draft,
+            kind: 'daily',
+            every: current.every,
+            from: current.from ?? null,
+        };
     }
 
     if (current?.type === 'weekly') {
@@ -124,7 +140,12 @@ export function draftToRecurrence(draft: RepeatDraft): Recurrence | null {
     const end = draft.until === null ? {} : { until: draft.until };
 
     if (draft.kind === 'daily') {
-        return { type: 'daily', every: draft.every, ...end };
+        return {
+            type: 'daily',
+            every: draft.every,
+            ...(draft.from && { from: draft.from }),
+            ...end,
+        };
     }
 
     if (draft.kind === 'weekly') {
@@ -156,7 +177,7 @@ export function sameRecurrence(
     }
 
     if (a.type === 'daily' && b.type === 'daily') {
-        return a.every === b.every;
+        return a.every === b.every && a.from === b.from;
     }
 
     if (a.type === 'weekly' && b.type === 'weekly') {

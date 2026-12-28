@@ -1,4 +1,4 @@
-import { compareTimestamps } from '@/lib/db/dates';
+import { compareTimestamps, toDateKey } from '@/lib/db/dates';
 import { MAX_EVERY_DAYS } from '@/lib/db/types';
 import type { Recurrence, Task } from '@/lib/db/types';
 import {
@@ -33,6 +33,11 @@ export type OccurrenceItem = Task & {
     seriesId: string;
     /** The generated date, which is also its `date`. */
     occurrenceDate: string;
+    /**
+     * A later date of a series that counts from completion, as it would be if
+     * the pending one were done today. View only: every mutation refuses it.
+     */
+    projected?: true;
 };
 
 /** An exception row: an occurrence that was changed, moved or deleted. */
@@ -100,6 +105,17 @@ export function isValidEvery(value: unknown): value is number {
     );
 }
 
+type CompletionRecurrence = Extract<Recurrence, { type: 'daily' }> & {
+    from: 'completion';
+};
+
+/** Whether the rule counts from the day each occurrence was completed. */
+export function countsFromCompletion(
+    recurrence: Recurrence | null,
+): recurrence is CompletionRecurrence {
+    return recurrence?.type === 'daily' && recurrence.from === 'completion';
+}
+
 /**
  * Validates a rule and puts it in the contract's canonical form (weekdays
  * unique and sorted, `until` only when set), so the server never refuses it.
@@ -117,6 +133,14 @@ export function normalizeRecurrence(
     }
 
     const end = until === null ? {} : { until };
+    const counted: unknown = 'from' in recurrence ? recurrence.from : undefined;
+
+    if (
+        counted !== undefined &&
+        (counted !== 'completion' || recurrence.type !== 'daily')
+    ) {
+        throw new Error('Only a daily rule can count from completion.');
+    }
 
     if (recurrence.type === 'daily') {
         if (!isValidEvery(recurrence.every)) {
@@ -125,7 +149,9 @@ export function normalizeRecurrence(
             );
         }
 
-        return { type: 'daily', every: recurrence.every, ...end };
+        const { every, from } = recurrence;
+
+        return { type: 'daily', every, ...(from && { from }), ...end };
     }
 
     if (recurrence.type === 'weekly') {
@@ -158,7 +184,8 @@ export function normalizeRecurrence(
 /**
  * Whether `date` matches the rule of a series anchored at `anchor`, ignoring
  * the start and `until`. Only a daily rule counts from the anchor; it never
- * matches before it.
+ * matches before it. Not for the occurrences of a series that counts from
+ * completion, past its first one: see `completionPending`.
  */
 export function matchesRule(
     recurrence: Recurrence,
@@ -176,17 +203,6 @@ export function matchesRule(
     }
 
     return dayOfMonth(date) === Math.min(recurrence.day, daysInMonth(date));
-}
-
-/** Whether the series generates an occurrence on `date`. */
-export function occursOn(series: SeriesItem, date: string): boolean {
-    const until = series.recurrence.until ?? null;
-
-    return (
-        date >= series.date &&
-        (until === null || date <= until) &&
-        matchesRule(series.recurrence, series.date, date)
-    );
 }
 
 /**
@@ -219,7 +235,7 @@ export function startsSeries(series: SeriesItem, date: string): boolean {
     );
 }
 
-/** The occurrence of `series` on `date` (it does not check `occursOn`). */
+/** The occurrence of `series` on `date` (it does not check the rule). */
 export function makeOccurrence(
     series: SeriesItem,
     date: string,
@@ -282,19 +298,144 @@ export function winningExceptions(
     );
 }
 
+/** The day a done or deleted exception counts from (see `completionPending`). */
+function baseDay(row: Task, occurrenceDate: string): string {
+    const doneAt =
+        row.done && row.done_at !== null ? new Date(row.done_at) : null;
+
+    // `done_at` is a UTC instant; the day is the user's local one.
+    return doneAt !== null && !Number.isNaN(doneAt.getTime())
+        ? toDateKey(doneAt)
+        : occurrenceDate;
+}
+
+/**
+ * The one item still to do of a series that counts from completion, or null
+ * when the series is over. Nothing about it is stored; it follows from the
+ * winning exceptions (`exceptions` must hold all of them, any date):
+ *
+ * - The undone exception with the smallest occurrence date, wherever it was
+ *   moved (Someday, or past `until`, included).
+ * - Without one, an occurrence `every` days after the latest day one was done
+ *   (or skipped: its own date), never before the anchor. The first one is on
+ *   the anchor.
+ */
+export function completionPending(
+    series: SeriesItem,
+    exceptions: Task[],
+): OccurrenceItem | ExceptionItem | null {
+    if (!countsFromCompletion(series.recurrence) || series.deleted_at) {
+        return null;
+    }
+
+    const { every, until } = series.recurrence;
+    const winners = winningExceptions(series.id, exceptions);
+    let undone: ExceptionItem | null = null;
+    let next = series.date;
+
+    for (const [occurrenceDate, row] of winners) {
+        const item = toItem(row);
+
+        if (item.done || item.deleted_at !== null) {
+            next = maxDateKey(
+                next,
+                addDays(baseDay(item, occurrenceDate), every),
+            );
+        } else if (
+            item.kind === 'exception' &&
+            (undone === null || occurrenceDate < undone.occurrenceDate)
+        ) {
+            undone = item;
+        }
+    }
+
+    if (undone !== null) {
+        return undone;
+    }
+
+    // Completing early twice in a day must not reuse an occurrence.
+    while (winners.has(next)) {
+        next = addDays(next, every);
+    }
+
+    return until && next > until ? null : makeOccurrence(series, next);
+}
+
+/** What `expandSeries` and the range queries can add. */
+export type ExpandOptions = {
+    /**
+     * Today ('YYYY-MM-DD'): also project the later dates of series that count
+     * from completion, as `projected` occurrences.
+     */
+    projectFrom?: string;
+};
+
+/** The occurrences of a series that counts from completion, in a range. */
+function expandCompletionSeries(
+    series: SeriesItem,
+    exceptions: Task[],
+    rangeStart: string,
+    rangeEnd: string,
+    { projectFrom }: ExpandOptions,
+): OccurrenceItem[] {
+    const pending = completionPending(series, exceptions);
+    const items: OccurrenceItem[] = [];
+
+    if (pending === null || !countsFromCompletion(series.recurrence)) {
+        return items;
+    }
+
+    if (
+        pending.kind === 'occurrence' &&
+        pending.occurrenceDate >= rangeStart &&
+        pending.occurrenceDate <= rangeEnd
+    ) {
+        items.push(pending);
+    }
+
+    if (projectFrom === undefined || pending.date === null) {
+        return items;
+    }
+
+    const { every, until } = series.recurrence;
+    const winners = winningExceptions(series.id, exceptions);
+    const start = maxDateKey(pending.date, projectFrom);
+    const last = minDateKey(until ?? rangeEnd, rangeEnd);
+    // Jump to the range instead of walking there from `start`.
+    const steps = Math.max(
+        1,
+        Math.ceil(daysBetween(start, rangeStart) / every),
+    );
+
+    for (
+        let date = addDays(start, steps * every);
+        date <= last;
+        date = addDays(date, every)
+    ) {
+        if (!winners.has(date)) {
+            items.push({ ...makeOccurrence(series, date), projected: true });
+        }
+    }
+
+    return items;
+}
+
 /**
  * What a series contributes to the dates `rangeStart`–`rangeEnd` (inclusive):
  * its generated occurrences, except those an exception row replaces, plus its
  * live exceptions that sit in the range. A deleted exception hides its
  * occurrence; of duplicate exceptions only the winner counts
  * (`winningException`). `exceptions` may contain rows of other series; they
- * are ignored. The result is not sorted.
+ * are ignored. A series that counts from completion generates only its pending
+ * occurrence (and projections, see `ExpandOptions`) and needs all of its
+ * exceptions, not just the range's. The result is not sorted.
  */
 export function expandSeries(
     series: SeriesItem,
     exceptions: Task[],
     rangeStart: string,
     rangeEnd: string,
+    options: ExpandOptions = {},
 ): Array<OccurrenceItem | ExceptionItem> {
     if (series.deleted_at !== null) {
         return [];
@@ -302,15 +443,28 @@ export function expandSeries(
 
     const winners = winningExceptions(series.id, exceptions);
     const items: Array<OccurrenceItem | ExceptionItem> = [];
-    const first = maxDateKey(series.date, rangeStart);
-    const last = minDateKey(series.recurrence.until ?? rangeEnd, rangeEnd);
 
-    for (let date = first; date <= last; date = addDays(date, 1)) {
-        if (
-            matchesRule(series.recurrence, series.date, date) &&
-            !winners.has(date)
-        ) {
-            items.push(makeOccurrence(series, date));
+    if (countsFromCompletion(series.recurrence)) {
+        items.push(
+            ...expandCompletionSeries(
+                series,
+                exceptions,
+                rangeStart,
+                rangeEnd,
+                options,
+            ),
+        );
+    } else {
+        const first = maxDateKey(series.date, rangeStart);
+        const last = minDateKey(series.recurrence.until ?? rangeEnd, rangeEnd);
+
+        for (let date = first; date <= last; date = addDays(date, 1)) {
+            if (
+                matchesRule(series.recurrence, series.date, date) &&
+                !winners.has(date)
+            ) {
+                items.push(makeOccurrence(series, date));
+            }
         }
     }
 

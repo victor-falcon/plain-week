@@ -461,6 +461,8 @@ export const settings = {
     'settings.transfer.rule.dateOrNull':
         'must be a date like 2026-10-15 or null',
     'settings.transfer.rule.every': 'must be a number of days from 1 to {max}',
+    'settings.transfer.rule.from':
+        'must be "completion", and only on a daily rule',
     'settings.transfer.rule.weekdays':
         'must be a sorted list of unique weekdays from 1 to 7',
     'settings.transfer.rule.dayOfMonth':

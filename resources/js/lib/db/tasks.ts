@@ -1,12 +1,15 @@
 import { v7 as uuidv7 } from 'uuid';
 import { addDays } from '@/lib/recurrence/dates';
 import {
+    completionPending,
+    countsFromCompletion,
+    expandSeries,
     makeOccurrence,
     normalizeRecurrence,
-    occursOn,
     parseOccurrenceId,
     startsSeries,
     toItem,
+    winningExceptions,
 } from '@/lib/recurrence/expand';
 import type {
     ExceptionItem,
@@ -24,6 +27,7 @@ import { positionBetween, somedayKeyBetween } from './position';
 import {
     placementOf,
     queryAllExceptions,
+    queryCompletionPending,
     queryException,
     queryExceptions,
     queryListTasks,
@@ -42,6 +46,8 @@ import type { Recurrence, Subtask, Task, TaskColor } from './types';
  * Every function that takes an id also accepts the id of a generated
  * occurrence (`${seriesId}:${date}`). Changing an occurrence writes an
  * exception row for it; see docs/architecture.md for the recurrence rules.
+ * A projection (`projected`) is not a target: its id does not resolve, so
+ * every mutation throws.
  */
 
 export type { TaskPlacement } from './queries';
@@ -407,6 +413,184 @@ async function splitSeries(
     };
 }
 
+/** The row of an item that is done or in Someday goes on in a new series. */
+function goesOn(item: OccurrenceItem | ExceptionItem): item is ExceptionItem {
+    return item.kind === 'exception' && (item.done || item.date === null);
+}
+
+/**
+ * The row of `item` as the exception of the new series `heir` on its anchor,
+ * with `content`, when it is done or in Someday (`goesOn`), and the item that
+ * shows it. For any other item, no row: the heir's first occurrence stands
+ * for it.
+ */
+function handOver(
+    item: OccurrenceItem | ExceptionItem,
+    content: Task,
+    heir: Task,
+): { row: Task | null; result: PlannerTask } {
+    if (!goesOn(item)) {
+        return { row: null, result: representative(heir, heir.date as string) };
+    }
+
+    const row: Task = {
+        ...toRow(content),
+        series_id: heir.id,
+        occurrence_date: heir.date,
+        updated_at: nextTimestamp(content.updated_at),
+    };
+
+    return { row, result: toItem(row) };
+}
+
+/**
+ * A new deleted exception that keeps the occurrence of an item that leaves
+ * its series hidden. It is as done as the item, which a series that counts
+ * from completion needs for its next date.
+ */
+function hiddenOccurrence(item: OccurrenceItem | ExceptionItem): Task {
+    return tombstone(fresh(item));
+}
+
+/**
+ * Ends `series` at `item` keeping what was done; the undone exceptions are
+ * deleted, so nothing stays pending. What was done or skipped after `item`
+ * moves to `heir` when given. The row of `item` itself is left to the caller.
+ *
+ * A series that counts from completion ends on its own date, the earliest
+ * `until` allowed, so that a later change to its history does not bring it
+ * back; it is deleted when nothing done is left in it. The series row is the
+ * last one returned.
+ */
+async function endKeepingDone(
+    series: SeriesItem,
+    item: OccurrenceItem | ExceptionItem,
+    heir: Task | null = null,
+): Promise<Task[]> {
+    const fromCompletion = countsFromCompletion(series.recurrence);
+    const from = item.occurrenceDate;
+    const exceptions = fromCompletion
+        ? await queryAllExceptions(series.id)
+        : await queryExceptions(series.id, from, '9999-12-31');
+    // Sorted by occurrence date, like the index they come from.
+    const winners = winningExceptions(series.id, exceptions);
+    const taken = new Set([heir?.date]);
+    const kept: Task[] = [];
+    const rows: Task[] = [];
+
+    winners.forEach((winner, date) => {
+        const isDeleted = winner.deleted_at !== null;
+        // Dates skipped since then count for the next date too. In a series
+        // on fixed dates they do not.
+        const moves =
+            heir !== null &&
+            winner.id !== item.id &&
+            date > from &&
+            (winner.done || (fromCompletion && isDeleted));
+
+        if (moves) {
+            let free = date;
+
+            while (taken.has(free)) {
+                free = addDays(free, 1);
+            }
+
+            taken.add(free);
+            rows.push({
+                ...winner,
+                series_id: heir.id,
+                occurrence_date: free,
+                updated_at: nextTimestamp(winner.updated_at),
+            });
+        }
+
+        if (moves || winner.id === item.id) {
+            // Without the winner, a losing duplicate would show in its place.
+            rows.push(
+                ...exceptions
+                    .filter(
+                        (row) =>
+                            row.occurrence_date === date &&
+                            row.id !== winner.id &&
+                            row.deleted_at === null,
+                    )
+                    .map(tombstone),
+            );
+        } else if (!isDeleted) {
+            if (winner.done) {
+                kept.push(winner);
+            } else {
+                rows.push(tombstone(winner));
+            }
+        }
+    });
+
+    if (
+        fromCompletion &&
+        kept.length > 0 &&
+        from === series.date &&
+        item.kind === 'exception'
+    ) {
+        // The only date the ended series could still generate, now that the
+        // item's row leaves it.
+        rows.push(hiddenOccurrence(item));
+    }
+
+    if (fromCompletion ? kept.length === 0 : startsSeries(series, from)) {
+        // Backups leave out the exceptions of a deleted series, so what was
+        // done stays as plain tasks.
+        return [...rows, ...kept.map(detached), tombstone(series)];
+    }
+
+    return [
+        ...rows,
+        {
+            ...toRow(series),
+            recurrence: {
+                ...series.recurrence,
+                until: fromCompletion ? series.date : addDays(from, -1),
+            },
+            updated_at: nextTimestamp(series.updated_at),
+        },
+    ];
+}
+
+/**
+ * "This and all future" when the old or the new rule counts from completion:
+ * `heir`, a new series row anchored where `item` is shown, takes over with
+ * `content`, and what was done is kept. An item that is done (or in Someday)
+ * becomes the heir's exception on its anchor, so the next date follows from
+ * it. The old row takes the heir's place (same id) only when it has no
+ * exceptions, since those would count for the heir's dates.
+ */
+async function succeedKeepingDone(
+    series: SeriesItem,
+    item: OccurrenceItem | ExceptionItem,
+    content: Task,
+    heir: Task,
+): Promise<{ rows: Task[]; result: PlannerTask }> {
+    const startsHere =
+        countsFromCompletion(series.recurrence) ||
+        startsSeries(series, item.occurrenceDate);
+
+    if (startsHere && (await queryAllExceptions(series.id)).length === 0) {
+        const row: Task = {
+            ...heir,
+            id: series.id,
+            created_at: series.created_at,
+            updated_at: nextTimestamp(series.updated_at),
+        };
+
+        return { rows: [row], result: representative(row, row.date as string) };
+    }
+
+    const { row, result } = handOver(item, content, heir);
+    const own = row ?? (item.kind === 'exception' ? tombstone(item) : null);
+    const rows = await endKeepingDone(series, item, item.done ? heir : null);
+
+    return { rows: [...rows, heir, ...(own ? [own] : [])], result };
+}
+
 /**
  * What stands for the task the user acted on after a change to its series:
  * the series' occurrence on `date` when it has one, else the series itself.
@@ -414,8 +598,8 @@ async function splitSeries(
 function representative(seriesRow: Task, date: string): PlannerTask {
     const item = toItem(seriesRow);
 
-    return item.kind === 'series' && occursOn(item, date)
-        ? makeOccurrence(item, date)
+    return item.kind === 'series'
+        ? (expandSeries(item, [], date, date)[0] ?? item)
         : item;
 }
 
@@ -482,6 +666,24 @@ function edit(
                 const { series } = linked;
                 const from = linked.item.occurrenceDate;
                 const content = patched(item, seriesPatch(patch));
+
+                if (countsFromCompletion(series.recurrence)) {
+                    const anchor = item.date ?? from;
+                    const { until } = series.recurrence;
+                    // An overdue item can sit after the end of its series.
+                    const rule =
+                        until && until < anchor
+                            ? { ...series.recurrence, until: anchor }
+                            : series.recurrence;
+
+                    return succeedKeepingDone(
+                        series,
+                        linked.item,
+                        content,
+                        newSeries(content, anchor, rule),
+                    );
+                }
+
                 const { rows, successor } = await splitSeries(
                     series,
                     from,
@@ -549,7 +751,8 @@ export function updateSubtasks(
 /**
  * Soft-deletes (a tombstone that syncs like any other change). On an
  * occurrence, scope 'this' writes a deleted exception and 'future' ends the
- * series the day before (deleting it when it starts that day). Deleting a
+ * series the day before (deleting it when it starts that day; one that counts
+ * from completion keeps what was done, see `endKeepingDone`). Deleting a
  * series row deletes it with all its exceptions. Returns the tombstone, or the
  * ended series for 'future'.
  */
@@ -563,11 +766,22 @@ export function deleteTask(
             const linked = await liveSeriesOf(item);
 
             if (linked && scope === 'future') {
-                const { rows } = await splitSeries(
-                    linked.series,
-                    linked.item.occurrenceDate,
-                    null,
-                );
+                const { series, item: target } = linked;
+                let rows: Task[];
+
+                if (countsFromCompletion(series.recurrence)) {
+                    rows = await endKeepingDone(series, target);
+
+                    if (target.kind === 'exception') {
+                        rows.unshift(tombstone(target));
+                    }
+                } else {
+                    ({ rows } = await splitSeries(
+                        series,
+                        target.occurrenceDate,
+                        null,
+                    ));
+                }
 
                 return { rows, result: rows[rows.length - 1] };
             }
@@ -581,9 +795,18 @@ export function deleteTask(
 
             if (item.kind === 'series') {
                 const row = tombstone(item);
+                const exceptions = await tombstonedExceptions(item.id);
 
                 return {
-                    rows: [...(await tombstonedExceptions(item.id)), row],
+                    rows: [
+                        // The same moment as the series, so `restoreTask`
+                        // finds them.
+                        ...exceptions.map((exception) => ({
+                            ...exception,
+                            deleted_at: row.deleted_at,
+                        })),
+                        row,
+                    ],
                     result: row,
                 };
             }
@@ -601,7 +824,9 @@ export function deleteTask(
  * Brings back a soft-deleted task (undo of a single `deleteTask`). With an
  * occurrence id it restores that occurrence's exception. The restore is a
  * newer change, so it also wins over the tombstone on other devices. To undo
- * a change that touched several rows, use an `UndoLog`.
+ * a change that touched several rows, use an `UndoLog`. A series that counts
+ * from completion comes back with the exceptions deleted with it: its pending
+ * item and next date depend on them.
  */
 export function restoreTask(id: string): Promise<PlannerTask> {
     return write(
@@ -615,13 +840,24 @@ export function restoreTask(id: string): Promise<PlannerTask> {
                 throw new Error(`Task ${id} does not exist.`);
             }
 
-            const row: Task = {
-                ...task,
-                updated_at: nextTimestamp(task.updated_at),
+            const revived = (deleted: Task): Task => ({
+                ...deleted,
+                updated_at: nextTimestamp(deleted.updated_at),
                 deleted_at: null,
-            };
+            });
+            const exceptions =
+                task.deleted_at !== null &&
+                countsFromCompletion(task.recurrence)
+                    ? (await queryAllExceptions(task.id)).filter(
+                          (row) => row.deleted_at === task.deleted_at,
+                      )
+                    : [];
+            const row = revived(task);
 
-            return { rows: [row], result: toItem(row) };
+            return {
+                rows: [...exceptions.map(revived), row],
+                result: toItem(row),
+            };
         },
         {},
         { mode: 'keep' },
@@ -675,22 +911,39 @@ export function moveTask(
 
 /**
  * Moves every unfinished plain task dated before `today` to `today` (see
- * `isCarriedOver`), after the tasks already there and in the order they had.
+ * `isCarriedOver`), and the overdue pending item of every series that counts
+ * from completion (written as its exception row), after the tasks already
+ * there and in the order they had.
  * Subtasks are part of the row, so they travel with it. Untouched demo tasks
  * stay on the day they teach. Reading and writing in one transaction makes it
  * idempotent, also across tabs; two devices doing it converge through LWW (a
- * move keeps the id, so it never duplicates). Resolves with how many moved.
+ * move keeps the id; two new exception rows for one occurrence are settled by
+ * `winningException`). Resolves with how many moved.
  */
 export function carryOverTasks(today: string): Promise<number> {
     return write(async () => {
-        const [past, demo, todays] = await Promise.all([
+        const [past, pending, demo, todays] = await Promise.all([
             db.tasks.where('date').below(today).toArray(),
+            queryCompletionPending(),
             demoIds(),
             queryListTasks({ date: today }),
         ]);
+        const overdue = pending
+            .filter(
+                ({ series, item }) =>
+                    item.date !== null &&
+                    item.date < today &&
+                    !demo.has(series.id),
+            )
+            .map(({ series, item }) =>
+                item.kind === 'occurrence'
+                    ? materialize(series, item.occurrenceDate)
+                    : item,
+            );
         let after = todays.at(-1)?.position;
         const rows = past
             .filter((task) => isCarriedOver(task, today) && !demo.has(task.id))
+            .concat(overdue)
             .sort(compareCarryOverOrder)
             .map((task): Task => {
                 const position = positionBetween(after, null);
@@ -765,22 +1018,87 @@ export function duplicateTask(
  *   independent series on the occurrence's date, with `null` it becomes a
  *   plain task.
  *
+ * When the old or the new rule counts from completion, what was done is kept
+ * and the new series starts where the item is shown (`succeedKeepingDone`). On
+ * the series row of such a rule that has a history, `null` or a rule of another
+ * kind applies to its pending item, 'future'; it is refused once the series
+ * has ended.
+ *
  * Returns what now stands for the item: its occurrence on the anchor date when
  * the rule produces one, else the series row, or the plain task.
  */
 export function setRecurrence(
     id: string,
     recurrence: Recurrence | null,
-    { scope = 'future', ...options }: ScopedMutationOptions = {},
+    { scope: asked = 'future', ...options }: ScopedMutationOptions = {},
 ): Promise<PlannerTask> {
     return write(
         async () => {
-            const item = await getLive(id);
+            let item = await getLive(id);
+            let scope = asked;
+
+            if (
+                item.kind === 'series' &&
+                countsFromCompletion(item.recurrence) &&
+                !countsFromCompletion(recurrence)
+            ) {
+                const exceptions = await queryAllExceptions(item.id);
+
+                if (exceptions.length > 0) {
+                    const pending = completionPending(item, exceptions);
+
+                    if (pending === null) {
+                        throw new Error(
+                            'This series has ended: nothing is pending.',
+                        );
+                    }
+
+                    item = pending;
+                    scope = 'future';
+                }
+            }
+
             const linked = await liveSeriesOf(item);
 
             if (linked) {
                 const { series } = linked;
                 const from = linked.item.occurrenceDate;
+                const fromCompletion = countsFromCompletion(series.recurrence);
+
+                if (
+                    recurrence !== null &&
+                    (fromCompletion || countsFromCompletion(recurrence))
+                ) {
+                    const anchor = item.date ?? from;
+                    const own = newSeries(
+                        item,
+                        anchor,
+                        normalizeRecurrence(recurrence, anchor),
+                    );
+
+                    if (scope === 'future') {
+                        return succeedKeepingDone(
+                            series,
+                            linked.item,
+                            item,
+                            own,
+                        );
+                    }
+
+                    const { row, result } = handOver(linked.item, item, own);
+
+                    return {
+                        rows:
+                            row === null && item.kind === 'exception'
+                                ? [tombstone(item), own]
+                                : [
+                                      hiddenOccurrence(linked.item),
+                                      own,
+                                      ...(row ? [row] : []),
+                                  ],
+                        result,
+                    };
+                }
 
                 if (recurrence !== null) {
                     const rule = normalizeRecurrence(recurrence, from);
@@ -821,12 +1139,14 @@ export function setRecurrence(
 
                 if (scope === 'this') {
                     // A deleted exception keeps the occurrence from coming back.
-                    const hidden = tombstone(materialize(series, from));
+                    const hidden = hiddenOccurrence(linked.item);
 
                     return { rows: [plain, hidden], result: toItem(plain) };
                 }
 
-                const { rows } = await splitSeries(series, from, null, item.id);
+                const rows = fromCompletion
+                    ? await endKeepingDone(series, linked.item)
+                    : (await splitSeries(series, from, null, item.id)).rows;
 
                 return { rows: [...rows, plain], result: toItem(plain) };
             }
@@ -885,8 +1205,13 @@ export function undoChanges(log: UndoLog): Promise<void> {
     return write(
         async () => {
             const rows: Task[] = [];
+            // Rows the mutations created go first: when one stands for the
+            // same occurrence as a row put back, the latter has to be newer.
+            const entries = [...log.before].sort(
+                ([, a], [, b]) => Number(a !== null) - Number(b !== null),
+            );
 
-            for (const [id, before] of log.before) {
+            for (const [id, before] of entries) {
                 const now = await db.tasks.get(id);
 
                 if (!now) {

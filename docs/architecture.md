@@ -141,7 +141,7 @@ Each user may send 120 sync requests a minute (`throttle:sync`, shared with the 
 Both take an optional `X-Sync-Format: <int>` header that says what the client understands: none (or `1`) is a client
 up to v0.0.3; `2` adds daily rules; `3` adds label names (`labels` on push and pull); `4` adds
 daily rules that count from completion (`from`). A missing or malformed header counts as `1`; a higher one as the newest
-the server knows. The client sends `3` (`SYNC_FORMAT` in
+the server knows. The client sends `4` (`SYNC_FORMAT` in
 `lib/sync/transport.ts`); the server's side is `App\Actions\Sync\SyncFormat`. What changes for an older format is in
 [Recurring tasks](#recurring-tasks) and below: a pull below `3` has no `labels` key at all (its cursor passes over
 label versions, so a client that moves to `3` pulls from `0` once, see [Client sync engine](#client-sync-engine)).
@@ -196,7 +196,10 @@ after the cursor, and `cursor` is the highest of them. `labels` is only in the r
   applied, because the server would refuse it anyway. See [Sync lifecycle](#sync-lifecycle-libsync).)
 - The cursor is persisted in the Dexie `meta` table (key `cursor`), with the sync format it was pulled with
   (`cursor_format`). A cursor from another format (or none: v0.0.3 did not store it) is dropped once and the client
-  pulls from `0`, because the server sent rows that format could not read as tombstones. Re-applying the rest is harmless (LWW). The `user_id` is stored there too; if a different
+  pulls from `0`, because the server held back or simplified rows that format could not read. Re-applying the rest is
+  harmless (LWW). That pull runs before the push and repairs what the older format got wrong (`repairedTasks`): the
+  server's row also replaces a newer local one with no pending change (an edit the server refused), and a pending change
+  to a series that lacked `from` gets it back before it is pushed. The `user_id` is stored there too; if a different
   user logs in, the local database is wiped first.
 - Guest to account: guest data (label names included) is already in the outbox, so the first authenticated sync pushes
   it and guest work is kept. Untouched demo tasks are deleted first and never pushed ([Guest onboarding](#guest-onboarding-demo-tasks)).
@@ -249,20 +252,20 @@ writes it plus its outbox entry in one Dexie read-write transaction, so concurre
 each other's fields and never resurrect a deleted task. `updated_at` is strictly increasing, so a local change always
 beats the version it replaces. After commit the mutation schedules a sync.
 
-| Function                                                                            | Notes                                                                                                                             |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `createTask({ text, date, afterId?, beforeId?, color?, time?, notes?, subtasks? })` | `date: null` is Someday. Placed like `moveTask`: between the given neighbours, or appended at the end.                            |
-| `updateTask(id, patch, { scope?, undo? })`                                          | Only `text`, `done`, `color`, `time`, `notes`, `subtasks`; `undefined` values are ignored. Changing `done` sets/clears `done_at`. |
-| `toggleDone(id, { undo? })`                                                         | On an occurrence: always only that one.                                                                                           |
-| `deleteTask(id, { scope?, undo? })`                                                 | Tombstone (`deleted_at`); the record stays and syncs.                                                                             |
-| `restoreTask(id)`                                                                   | Undo of a single-row `deleteTask`: clears `deleted_at` with a newer `updated_at`, so the restore also wins on other devices.      |
-| `updateSubtasks(id, update, { scope?, undo? })`                                     | Replaces `subtasks` with `update(current)` in one transaction, so quick successive subtask edits never overwrite each other.      |
-| `moveTask(id, { date, beforeId?, afterId? }, { undo? })`                            | Lands right before `beforeId` and/or right after `afterId`; a neighbour not in the target list is ignored; with none, at the end. |
-| `duplicateTask(id, { undo? })`                                                      | Copy (content and done state) with new ids for the task and subtasks, right after the original. Always a plain task.              |
-| `setRecurrence(id, recurrence \| null, { scope?, undo? })`                          | Makes a task repeat, changes or removes the rule (see [Recurring tasks](#recurring-tasks-client)).                                |
-| `createUndoLog()` / `undoChanges(log)`                                              | Pass `{ undo: log }` to mutations, then `undoChanges(log)` puts back every row they overwrote and deletes the rows they created.  |
-| `listTasksIn({ date } \| { date: null })`                                           | Sorted, non-deleted items of one list, occurrences included (Someday: archived too); for neighbours.                              |
-| `carryOverTasks(today)`                                                             | Moves unfinished plain tasks from earlier days to `today`, after its tasks (see [Carry over](#carry-over-unfinished-tasks)).      |
+| Function                                                                            | Notes                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createTask({ text, date, afterId?, beforeId?, color?, time?, notes?, subtasks? })` | `date: null` is Someday. Placed like `moveTask`: between the given neighbours, or appended at the end.                                                                                                                                                                    |
+| `updateTask(id, patch, { scope?, undo? })`                                          | Only `text`, `done`, `color`, `time`, `notes`, `subtasks`; `undefined` values are ignored. Changing `done` sets/clears `done_at`.                                                                                                                                         |
+| `toggleDone(id, { undo? })`                                                         | On an occurrence: always only that one.                                                                                                                                                                                                                                   |
+| `deleteTask(id, { scope?, undo? })`                                                 | Tombstone (`deleted_at`); the record stays and syncs.                                                                                                                                                                                                                     |
+| `restoreTask(id)`                                                                   | Undo of a single-row `deleteTask`: clears `deleted_at` with a newer `updated_at`, so the restore also wins on other devices. A series that [repeats after completion](#repeat-after-completion-client) also gets back the exceptions deleted with it (same `deleted_at`). |
+| `updateSubtasks(id, update, { scope?, undo? })`                                     | Replaces `subtasks` with `update(current)` in one transaction, so quick successive subtask edits never overwrite each other.                                                                                                                                              |
+| `moveTask(id, { date, beforeId?, afterId? }, { undo? })`                            | Lands right before `beforeId` and/or right after `afterId`; a neighbour not in the target list is ignored; with none, at the end.                                                                                                                                         |
+| `duplicateTask(id, { undo? })`                                                      | Copy (content and done state) with new ids for the task and subtasks, right after the original. Always a plain task.                                                                                                                                                      |
+| `setRecurrence(id, recurrence \| null, { scope?, undo? })`                          | Makes a task repeat, changes or removes the rule (see [Recurring tasks](#recurring-tasks-client)).                                                                                                                                                                        |
+| `createUndoLog()` / `undoChanges(log)`                                              | Pass `{ undo: log }` to mutations, then `undoChanges(log)` puts back every row they overwrote and deletes the rows they created.                                                                                                                                          |
+| `listTasksIn({ date } \| { date: null })`                                           | Sorted, non-deleted items of one list, occurrences included (Someday: archived too); for neighbours.                                                                                                                                                                      |
+| `carryOverTasks(today)`                                                             | Moves unfinished plain tasks from earlier days, and the overdue pending item of a series that repeats after completion, to `today`, after its tasks (see [Carry over](#carry-over-unfinished-tasks)).                                                                     |
 
 Every function that takes an `id` also accepts an occurrence id; mutations on a missing or deleted task throw. Order inside a list is `position` (fractional-indexing key), then `id` as a
 tie-break (`compareTaskOrder` in `lib/db/position.ts`).
@@ -310,15 +313,15 @@ Pure helpers for the UI, in `lib/planner/task-labels.ts`:
 
 ### Hooks
 
-| Hook                                | Returns                                                                                                                       |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `useTaskLabels()`                   | `{ labels, isLoading, setLabelName }`: `resolveLabels` of the live records (default names during the first read)              |
-| `useTaskColorName()`                | `(color) => string`: the color's effective label name for pickers ("No color" for `none`)                                     |
-| `useWeekTasks(weekStart: Date)`     | `Record<'YYYY-MM-DD', PlannerTask[]>` for the 7 days from `weekStart` (every day present), occurrences included, timed first  |
-| `useSomedayTasks(weekStart, today)` | `PlannerTask[]`, the Someday list in order, without tasks archived before `weekStart`                                         |
-| `useTask(id)`                       | The item (`id` may be an occurrence id), `null` if missing/deleted, `undefined` while loading (also right after `id` changes) |
-| `useSeries(item)`                   | The live series of an occurrence or exception (a series: itself), `null` for a plain task                                     |
-| `useSyncStatus()`                   | `'idle' \| 'syncing' \| 'offline' \| 'error'` (`idle` for guests)                                                             |
+| Hook                                              | Returns                                                                                                                                                                                                                                 |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useTaskLabels()`                                 | `{ labels, isLoading, setLabelName }`: `resolveLabels` of the live records (default names during the first read)                                                                                                                        |
+| `useTaskColorName()`                              | `(color) => string`: the color's effective label name for pickers ("No color" for `none`)                                                                                                                                               |
+| `useWeekTasks(weekStart: Date, { projections? })` | `Record<'YYYY-MM-DD', PlannerTask[]>` for the 7 days from `weekStart` (every day present), occurrences included, timed first. `projections: true` adds the [projected](#repeat-after-completion-client) ones, which follow `useToday()` |
+| `useSomedayTasks(weekStart, today)`               | `PlannerTask[]`, the Someday list in order, without tasks archived before `weekStart`                                                                                                                                                   |
+| `useTask(id)`                                     | The item (`id` may be an occurrence id), `null` if missing/deleted, `undefined` while loading (also right after `id` changes)                                                                                                           |
+| `useSeries(item)`                                 | The live series of an occurrence or exception (a series: itself), `null` for a plain task                                                                                                                                               |
+| `useSyncStatus()`                                 | `'idle' \| 'syncing' \| 'offline' \| 'error'` (`idle` for guests)                                                                                                                                                                       |
 
 The UI may not read the outbox table itself: `queryPendingChangeCount` counts the local changes the server has not
 accepted yet.
@@ -335,12 +338,12 @@ occurrences: `lib/recurrence/expand.ts` generates them, as pure functions on `'Y
 
 **View model.** Queries and hooks return `PlannerTask`, a `Task` plus a `kind`:
 
-| `kind`       | What it is                                                                                               | Extra fields                 |
-| ------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `task`       | A plain row.                                                                                             |                              |
-| `occurrence` | Generated from a series, no row. `id` is `${seriesId}:${YYYY-MM-DD}`; content from the series; not done. | `seriesId`, `occurrenceDate` |
-| `exception`  | A row that overrides one occurrence (changed, moved, done). `date` is where it is now.                   | `seriesId`, `occurrenceDate` |
-| `series`     | A series row. Never listed by the queries; `useTask(seriesId)` and some mutations return it.             |                              |
+| `kind`       | What it is                                                                                               | Extra fields                               |
+| ------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `task`       | A plain row.                                                                                             |                                            |
+| `occurrence` | Generated from a series, no row. `id` is `${seriesId}:${YYYY-MM-DD}`; content from the series; not done. | `seriesId`, `occurrenceDate`, `projected?` |
+| `exception`  | A row that overrides one occurrence (changed, moved, done). `date` is where it is now.                   | `seriesId`, `occurrenceDate`               |
+| `series`     | A series row. Never listed by the queries; `useTask(seriesId)` and some mutations return it.             |                                            |
 
 `isRecurring(item)` is true for everything but `task`; `getSeries(item)` (and `useSeries`) gives the series.
 
@@ -352,6 +355,31 @@ in the range (plain and exceptions; series rows skipped) with the expansion of e
 (found through the `recurrence.type` index; their exceptions through `[series_id+occurrence_date]`). Someday holds only
 plain tasks and exceptions moved there. An exception whose series is gone (for example, deleted on another device
 before this exception synced) still shows, as a plain-looking task.
+
+<a id="repeat-after-completion-client"></a>
+
+**Repeat after completion.** The rule is in [Data model](#repeat-after-completion). A series with `from: 'completion'`
+(`countsFromCompletion`) never goes through `matchesRule`: `completionPending(series, exceptions)` derives its one
+pending item, and `expandSeries` returns that plus the live exceptions in the range. It needs all the exceptions of the
+series, whatever their dates, so the queries load them in full for these series.
+
+- **Projections** are the dates after the pending item, as if it were done today: every `every` days from
+  `max(pending date, today)`, up to `until`, as `occurrence` items with `projected: true`. They exist only when the
+  caller passes today (`projectFrom` in `queryRangeItems`, `queryWeekTasks` and `queryTask`; `projections` in
+  `useWeekTasks`), so nothing gets them by accident, and there are none while the pending item is in Someday. A mutation
+  never resolves the id of a projection, so it throws like for a missing task.
+- **The next date.** `queryNextPendingDate(item)`, called after completing `item`, gives the date of what is pending now
+  (`null` when the series is over, its pending item is in Someday, or it does not count from completion).
+- **Mutations** match the server's `TaskRepository`, function by function (`succeedKeepingDone`, `handOver`,
+  `endKeepingDone`), so a change to one side goes into both. They apply when the old or the new rule counts from
+  completion, and differ from the table below in this: the new series is anchored where the item is shown, not on its
+  occurrence date (`repeatAnchor(item, series)` gives the picker that date when the old rule counts from completion); what was done is never deleted, except the
+  item the user deletes; and a done item (or one in Someday) stays as it is, as the new series' exception on its anchor,
+  with what was done or skipped after it, so the next date still follows from the last completion. The old series ends
+  on its own `date`, so that changing its history never brings it back, and is deleted when nothing done is left in it.
+  The old row is reused (same id) only when it has no exceptions.
+- **On the series row**, `null` or a rule of another kind applies to the pending item when there are exceptions, and
+  throws once the series has ended.
 
 **Duplicate exceptions.** The server does not keep `(series_id, occurrence_date)` unique, so two offline devices can
 each write an exception for the same occurrence. Locally an occurrence id always resolves to its existing exception, so
@@ -745,10 +773,12 @@ forward, like a paper planner rewritten each morning.
   (with whole-record last-write-wins the newer move would otherwise undo that). The hook relies on parent effects
   running after their children's: `PlannerLayout` renders `SyncProvider`, so the engine has started by then. Offline
   the run returns at once and the move is a local edit like any other.
-- **What moves** (`isCarriedOver` in `lib/db/carry-over.ts`): live tasks that are not done, have a date (Someday never
-  falls behind) before today, and are plain tasks. Recurring tasks are never carried: a series row only anchors its
+- **What moves** (`isCarriedOver` in `lib/db/carry-over.ts`, `queryCompletionPending`): live tasks that are not done, have a date (Someday never
+  falls behind) before today, and are plain tasks. Recurring tasks are not carried: a series row only anchors its
   rule, an occurrence or its exception row belongs to its date, and the series comes back on its next date anyway, so
-  carrying would show it twice. Demo tasks the guest never touched stay on the day they teach (they are released, and
+  carrying would show it twice. The one exception is the pending item of a series that
+  [repeats after completion](#repeat-after-completion-client), which has no other date until it is done: when overdue
+  (even past `until`) it moves as its exception row, with the same `occurrence_date`. Demo tasks the guest never touched stay on the day they teach (they are released, and
   carried, once edited).
 - **Where.** At the end of today, after its existing tasks (occurrences included), oldest day first and in each day's
   position order. Subtasks are part of the row, so they travel with it. One

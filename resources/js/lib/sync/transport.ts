@@ -43,11 +43,12 @@ export type SyncTransport = {
 
 /**
  * What this client understands, sent as `X-Sync-Format` on push and pull:
- * 2 adds daily ("every N days") rules, 3 label names (`labels`). The server
- * never sends a daily series to a client without the header (v0.0.3 and
- * older), nor labels below 3.
+ * 2 adds daily ("every N days") rules, 3 label names (`labels`), 4 daily rules
+ * that count from completion (`from`). The server never sends a daily series
+ * to a client without the header (v0.0.3 and older), nor labels below 3; below
+ * 4 it leaves `from` out and refuses writes to those series.
  */
-export const SYNC_FORMAT = 3;
+export const SYNC_FORMAT = 4;
 
 /**
  * The browser's IANA time zone ("Europe/Madrid"), or null if it reports none.

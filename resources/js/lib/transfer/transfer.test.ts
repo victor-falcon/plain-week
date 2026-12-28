@@ -267,6 +267,18 @@ describe('round trip', () => {
         );
     });
 
+    it('round-trips a series that counts from completion', async () => {
+        const rule = { type: 'daily', every: 21, from: 'completion' } as const;
+        const task = await createTask({ text: 'Haircut', date: MON });
+        await setRecurrence(task.id, rule);
+
+        await roundTrip();
+
+        const rows = await db.tasks.toArray();
+
+        expect(rows.map((row) => row.recurrence)).toEqual([rule]);
+    });
+
     it('adds to the existing tasks and leaves them unchanged', async () => {
         const task = await createTask({ text: 'Mine', date: MON });
         const file = JSON.stringify(await buildExport());
@@ -464,6 +476,16 @@ describe('parseImport', () => {
         [
             { recurrence: { type: 'daily', every: 2.5 } },
             'Task 1: "recurrence.every" must be a number of days from 1 to 365.',
+        ],
+        [
+            { recurrence: { type: 'daily', every: 2, from: 'date' } },
+            'Task 1: "recurrence.from" must be "completion", and only on a daily rule.',
+        ],
+        [
+            {
+                recurrence: { type: 'monthly', day: 1, from: 'completion' },
+            },
+            'Task 1: "recurrence.from" must be "completion", and only on a daily rule.',
         ],
         [
             { recurrence: { type: 'daily', every: 2, day: 1 } },

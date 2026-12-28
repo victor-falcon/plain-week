@@ -61,10 +61,17 @@ export const MAX_EVERY_DAYS = 365;
 /**
  * The repeat rule of a series row. `until` is the last date (inclusive) that
  * can produce an occurrence. A daily rule repeats every `every` days from the
- * series' `date`.
+ * series' `date` or, with `from: 'completion'`, from the day the last one was
+ * completed (see `completionPending`).
  */
 export type Recurrence =
-    | { type: 'daily'; every: number; until?: string | null }
+    | {
+          type: 'daily';
+          every: number;
+          /** Absent: counts from the scheduled date. */
+          from?: 'completion';
+          until?: string | null;
+      }
     | { type: 'weekly'; weekdays: IsoWeekday[]; until?: string | null }
     | { type: 'monthly'; day: number; until?: string | null };
 
