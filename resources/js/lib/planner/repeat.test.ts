@@ -355,15 +355,20 @@ describe('nextRepeat', () => {
         ).toEqual({ doneOn: null, date: '2027-01-10' });
     });
 
-    it('takes a done task without a series as still to do, like its new rule', () => {
+    it('counts a done task without a series from the day it was done', () => {
         const done = plain('2026-12-19', {
             done: true,
-            done_at: '2026-12-20T12:00:00.000Z',
+            done_at: new Date('2026-12-20T12:00:00').toISOString(),
         });
 
         expect(nextRepeat(done, null, [], completion, NOW)).toEqual({
-            doneOn: NOW,
-            date: '2027-01-18',
+            doneOn: null,
+            date: '2027-01-10',
+        });
+        // On fixed dates, the first one to do can be in the past.
+        expect(nextRepeat(done, null, [], daily(7), NOW)).toEqual({
+            doneOn: null,
+            date: '2026-12-26',
         });
     });
 

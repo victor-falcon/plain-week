@@ -241,14 +241,13 @@ export function nextRepeat(
     const kept = series !== null && sameRecurrence(rule, series.recurrence);
     const rows = kept ? exceptions : [];
     const start = kept ? series.date : anchor;
-    // A task that gets its first rule is to do again.
-    const isDone = item.done && series !== null;
 
     // What was done after it may go to the new series, or not: the scope is
     // asked later.
     if (
         !kept &&
-        isDone &&
+        item.done &&
+        series !== null &&
         item.kind === 'exception' &&
         exceptions.some((row) => {
             const date = row.occurrence_date ?? '';
@@ -273,7 +272,9 @@ export function nextRepeat(
                 (row.done || row.deleted_at !== null || row.date !== date)
             );
         };
-        let date = maxDateKey(addDays(anchor, 1), today);
+        const after = addDays(anchor, 1);
+        // A new rule on a done task starts right after it, also in the past.
+        let date = item.done && !kept ? after : maxDateKey(after, today);
 
         while (!matchesRule(rule, start, date) || isGone(date)) {
             date = addDays(date, 1);
@@ -289,7 +290,7 @@ export function nextRepeat(
         kept && item.kind !== 'task' && item.kind !== 'series'
             ? item.occurrenceDate
             : anchor;
-    const doneOn = isDone ? null : maxDateKey(item.date ?? today, today);
+    const doneOn = item.done ? null : maxDateKey(item.date ?? today, today);
     const seriesId = series?.id ?? item.id;
     const done: Task = {
         ...item,

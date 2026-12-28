@@ -105,6 +105,9 @@ converge. Only the winning exception of each `occurrence_date` counts:
   such a series only has room for the first one, and is how a split ends a series for good.
 - **Local day** is the browser's on the client and the stored time zone (`User::timezoneOrDefault()`) on the server.
 - **Projections.** The client also shows the dates that would follow, view-only; the server never returns them.
+- **A done task that is given a rule stays done**, whatever the rule: its row becomes the series, not done, and a new
+  exception on its date holds what was done (`done_at` unchanged). Done on 28 Dec and then set to repeat every 21 days
+  after completion, it comes back on 18 Jan.
 - **Splits and rule changes** keep what was done. The old series ends with `until` = its own `date` (it is deleted when no
   exception is left), its undone exceptions are deleted, and a new series starts where the item is shown. A done item
   becomes the new series' exception on its first date, along with what was done or skipped from its base day on.
@@ -380,7 +383,8 @@ series, whatever their dates, so the queries load them in full for these series.
   item the user deletes; and a done item (or one in Someday) stays as it is, as the new series' exception on its anchor,
   with what was done or skipped from its base day on, so the next date still follows from the last completion. The old series ends
   on its own `date`, so that changing its history never brings it back, and is deleted when nothing done is left in it.
-  The old row is reused (same id) only when it has no exceptions.
+  The old row is reused (same id) only when it has no exceptions. A new rule on a done item follows the same path when
+  both rules are on fixed dates, except that the new series is anchored on its occurrence date, to keep the cadence.
 - **On the series row**, `null` or a rule of another kind applies to the pending item when there are exceptions, and
   throws once the series has ended.
 
@@ -412,14 +416,18 @@ one date only: the occurrence leaves its series and becomes the start of a new, 
 exception's edits included, and the new rule from D on), while the old series goes on with its rule and skips D. Both
 series then show on dates they share. `done` never reaches a series: a `'future'` patch applies its other fields; the
 new series takes this item's content (an exception's earlier edits included). Scope is ignored for plain tasks.
+A new rule on a done item keeps it, and what was done after it, done
+([Repeat after completion](#repeat-after-completion-client)). A series deleted from its first occurrence leaves what it
+had before (a task done on a day the rule skips) as plain tasks.
 
 `setRecurrence` validates the rule and stores it in canonical form (`normalizeRecurrence`: weekdays unique and sorted,
 `day` 1–31, `until` not before the anchor) and throws otherwise, so the server never refuses it. The anchor date does
-not have to match the rule: the series then starts at the next matching date and the item disappears from the anchor
-day, so the UI should preselect the anchor's weekday or day of the month.
+not have to match the rule: the series then starts at the next matching date and the item, unless it is done, disappears
+from the anchor day, so the UI should preselect the anchor's weekday or day of the month.
 
 On rows: `setRecurrence` on a plain dated task makes it the series (its `date` is the anchor; Someday tasks cannot
-repeat). On a series row, `updateTask` edits every occurrence without an exception, `setRecurrence` replaces the rule
+repeat); when it is done, it returns the new exception that keeps it done on that date. The series keeps the task's id
+so that it is not a new task for the free tier. On a series row, `updateTask` edits every occurrence without an exception, `setRecurrence` replaces the rule
 (existing exceptions stay; `null` makes it a plain task and deletes its exceptions), `deleteTask` deletes it with its exceptions, and `moveTask`
 throws.
 
@@ -435,7 +443,8 @@ then orders by id). Placing a task between two tied neighbours puts it after bot
 **Undo.** `restoreTask(occurrenceId)` restores a deleted occurrence. Changes that touch several rows (`'future'` scope)
 are undone with an `UndoLog`: `const undo = createUndoLog(); await deleteTask(id, { scope: 'future', undo });` and later
 `undoChanges(undo)`, which writes the previous versions back as newer changes. A row the logged mutations created is
-deleted, except an exception: deleting it would hide its occurrence, so it goes back to the series' content instead.
+deleted, except an exception: deleting it would hide its occurrence, so it goes back to the series' content instead
+(unless its series was a plain task before: then it is deleted as a plain row).
 
 **Sync.** Nothing special: the three fields are columns of the record, pushed and pulled with last-write-wins like the
 rest. Every pushed record carries all three keys (`null` when unset; the server refuses partial keys), and `toTask`
