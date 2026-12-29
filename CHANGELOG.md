@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-29
+
 ### Fixed
 
 - **The next one starts with its subtasks unchecked.** Making a done task repeat, or changing the repeat it has, no
@@ -798,7 +800,8 @@ between devices.
   app, so an instance without mail works.
 - **Documentation** for contributors and coding agents in `docs/` and `AGENTS.md`.
 
-[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.16...HEAD
+[Unreleased]: https://github.com/victor-falcon/plain-week/compare/v0.4.17...HEAD
+[0.4.17]: https://github.com/victor-falcon/plain-week/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/victor-falcon/plain-week/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/victor-falcon/plain-week/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/victor-falcon/plain-week/compare/v0.4.13...v0.4.14
