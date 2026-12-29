@@ -499,4 +499,34 @@ describe('a done task that is given a rule', function () {
 
         expect(($this->shown)())->toBe(['✓2026-12-19', '2026-12-26', '2027-01-05', '2027-02-05']);
     });
+
+    test('keeps its checked subtasks, and the next one starts with none', function (array $rule) {
+        $checked = ['id' => 's1', 'text' => 'Book', 'done' => true];
+        $task = ($this->donePlain)();
+        $this->tasks->updateTask($task['id'], ['subtasks' => [$checked]]);
+
+        $item = $this->tasks->setRecurrence($task['id'], $rule);
+
+        expect($item->task['subtasks'])->toBe([$checked])
+            ->and(stored($task['id'])['subtasks'])->toBe([[...$checked, 'done' => false]]);
+    })->with([
+        'completion' => [HAIRCUT],
+        'fixed dates' => [['type' => 'daily', 'every' => 7]],
+    ]);
+
+    test('keeps its checked subtasks when it changes series, and the next one starts with none', function (Scope $scope) {
+        $checked = ['id' => 's1', 'text' => 'Book', 'done' => true];
+        $series = haircut(overrides: ['recurrence' => ['type' => 'daily', 'every' => 7]]);
+        $done = $this->tasks->toggleDone("{$series->id}:2026-12-19");
+        $this->tasks->updateTask($done->id(), ['subtasks' => [$checked]]);
+
+        $item = $this->tasks->setRecurrence($done->id(), HAIRCUT, $scope);
+        // The same when its next change is for all future ones.
+        $renamed = $this->tasks->updateTask($item->id(), ['text' => 'Barber'], Scope::Future);
+
+        foreach ([$item, $renamed] as $result) {
+            expect($result->task['subtasks'])->toBe([$checked])
+                ->and(stored((string) $result->task['series_id'])['subtasks'])->toBe([[...$checked, 'done' => false]]);
+        }
+    })->with([Scope::This, Scope::Future]);
 });

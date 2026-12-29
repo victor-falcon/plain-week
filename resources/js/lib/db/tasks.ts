@@ -441,19 +441,29 @@ function goesOn(item: OccurrenceItem | ExceptionItem): item is ExceptionItem {
     return item.kind === 'exception' && (item.done || item.date === null);
 }
 
+/** The checklist as a new occurrence starts it: nothing checked. */
+function unchecked(subtasks: Subtask[]): Subtask[] {
+    return subtasks.map((subtask) => ({ ...subtask, done: false }));
+}
+
 /**
  * The row of `item` as the exception of the new series `heir` on its anchor,
  * with `content`, when it is done or in Someday (`goesOn`), and the item that
- * shows it. For any other item, no row: the heir's first occurrence stands
- * for it.
+ * shows it. That row keeps what is checked, so the heir to write starts with
+ * nothing checked. For any other item, no row: the heir's first occurrence
+ * stands for it.
  */
 function handOver(
     item: OccurrenceItem | ExceptionItem,
     content: Task,
     heir: Task,
-): { row: Task | null; result: PlannerTask } {
+): { row: Task | null; heir: Task; result: PlannerTask } {
     if (!goesOn(item)) {
-        return { row: null, result: representative(heir, heir.date as string) };
+        return {
+            row: null,
+            heir,
+            result: representative(heir, heir.date as string),
+        };
     }
 
     const row: Task = {
@@ -463,7 +473,11 @@ function handOver(
         updated_at: nextTimestamp(content.updated_at),
     };
 
-    return { row, result: toItem(row) };
+    return {
+        row,
+        heir: { ...heir, subtasks: unchecked(heir.subtasks) },
+        result: toItem(row),
+    };
 }
 
 /**
@@ -606,11 +620,11 @@ async function succeedKeepingDone(
         return { rows: [row], result: representative(row, row.date as string) };
     }
 
-    const { row, result } = handOver(item, content, heir);
+    const { row, heir: next, result } = handOver(item, content, heir);
     const own = row ?? (item.kind === 'exception' ? tombstone(item) : null);
     const rows = await endKeepingDone(series, item, item.done ? heir : null);
 
-    return { rows: [...rows, heir, ...(own ? [own] : [])], result };
+    return { rows: [...rows, next, ...(own ? [own] : [])], result };
 }
 
 /**
@@ -1109,15 +1123,19 @@ export function setRecurrence(
                         );
                     }
 
-                    const { row, result } = handOver(linked.item, item, own);
+                    const { row, heir, result } = handOver(
+                        linked.item,
+                        item,
+                        own,
+                    );
 
                     return {
                         rows:
                             row === null && item.kind === 'exception'
-                                ? [tombstone(item), own]
+                                ? [tombstone(item), heir]
                                 : [
                                       hiddenOccurrence(linked.item),
-                                      own,
+                                      heir,
                                       ...(row ? [row] : []),
                                   ],
                         result,
@@ -1221,7 +1239,9 @@ export function setRecurrence(
                     occurrence_date: row.date,
                 };
 
-                return { rows: [row, done], result: toItem(done) };
+                const series = { ...row, subtasks: unchecked(row.subtasks) };
+
+                return { rows: [series, done], result: toItem(done) };
             }
 
             return { rows: [row], result: representative(row, item.date) };

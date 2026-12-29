@@ -106,7 +106,8 @@ converge. Only the winning exception of each `occurrence_date` counts:
 - **Local day** is the browser's on the client and the stored time zone (`User::timezoneOrDefault()`) on the server.
 - **Projections.** The client also shows the dates that would follow, view-only; the server never returns them.
 - **A done task that is given a rule stays done**, whatever the rule: its row becomes the series, not done, and a new
-  exception on its date holds what was done (`done_at` unchanged). Done on 28 Dec and then set to repeat every 21 days
+  exception on its date holds what was done (`done_at` unchanged). That row keeps its checked subtasks; the series,
+  and so the next one, starts with none checked, as it does whenever a done item moves to a new series. Done on 28 Dec and then set to repeat every 21 days
   after completion, it comes back on 18 Jan.
 - **Splits and rule changes** keep what was done. The old series ends with `until` = its own `date` (it is deleted when no
   exception is left), its undone exceptions are deleted, and a new series starts where the item is shown. A done item

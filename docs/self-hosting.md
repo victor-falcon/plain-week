@@ -291,6 +291,10 @@ The Plain Week apps (and any other token client) sync through the app API at `AP
 a personal token created in Settings › Agents & apps, where every connected app can be disconnected. There is no
 email-and-password login for apps. Details in [architecture.md](./architecture.md#app-api).
 
+**Run v0.4.15 or later with iOS 0.1.6, Android 0.1.7 and newer.** Those apps create repeats that count from completion,
+which an older server refuses: the task stays unsynced on the phone. After updating the server, change that task again
+in the app so it is sent.
+
 The apps can also offer **Sign in with Apple** and **Google Sign-In**: the app sends the ID token the system gave it to
 `POST /api/v1/auth/native` and gets the same tokens as after the browser flow (details in
 [architecture.md](./architecture.md#native-sign-in)). The token must be issued to one of the client ids you allow:

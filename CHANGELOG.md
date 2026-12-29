@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **The next one starts with its subtasks unchecked.** Making a done task repeat, or changing the repeat it has, no
+  longer copies the subtasks you had checked to the ones that follow. The done one keeps them. AI agents get the same
+  through the MCP server.
+
 ## [0.4.16] - 2026-12-28
 
 ### Fixed
