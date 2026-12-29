@@ -665,6 +665,54 @@ describe('a done task that is given a rule', () => {
         ]);
     });
 
+    const CHECKED = { id: 's1', text: 'Book', done: true };
+    const UNCHECKED = { ...CHECKED, done: false };
+
+    it('keeps its checked subtasks, and the next one starts with none', async () => {
+        for (const rule of [EVERY_21, EVERY_WEEK]) {
+            const task = await donePlain();
+
+            await updateTask(task.id, { subtasks: [CHECKED] });
+
+            const done = await setRecurrence(task.id, rule);
+
+            expect(done.subtasks).toEqual([CHECKED]);
+            expect((await db.tasks.get(task.id))?.subtasks).toEqual([
+                UNCHECKED,
+            ]);
+        }
+    });
+
+    it('keeps its checked subtasks when it changes series, and the next one starts with none', async () => {
+        for (const scope of ['this', 'future'] as const) {
+            const id = await haircut(EVERY_WEEK);
+            const done = await toggleDone(occurrenceId(id, ANCHOR));
+
+            await updateTask(done.id, { subtasks: [CHECKED] });
+
+            const result = (await setRecurrence(done.id, EVERY_21, {
+                scope,
+            })) as Task;
+
+            expect(result.subtasks).toEqual([CHECKED]);
+
+            // The same when its next change is for all future ones.
+            const renamed = (await updateTask(
+                result.id,
+                { text: 'Barber' },
+                { scope: 'future' },
+            )) as Task;
+
+            expect(renamed.subtasks).toEqual([CHECKED]);
+
+            for (const { series_id } of [result, renamed]) {
+                const series = await db.tasks.get(series_id as string);
+
+                expect(series?.subtasks).toEqual([UNCHECKED]);
+            }
+        }
+    });
+
     it('is as it was after undoing the rule, and can get one again', async () => {
         const task = await donePlain();
         const undo = createUndoLog();

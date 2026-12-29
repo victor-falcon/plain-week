@@ -370,7 +370,7 @@ final class TaskRepository
                         return $this->succeedKeepingDone($series, $item, $item->task, $own);
                     }
 
-                    [$row, $result] = $this->handOver($item, $item->task, $own);
+                    [$row, $own, $result] = $this->handOver($item, $item->task, $own);
 
                     return [
                         $row === null && $item->kind === ItemKind::Exception
@@ -452,6 +452,8 @@ final class TaskRepository
                     'series_id' => $row['id'],
                     'occurrence_date' => $row['date'],
                 ];
+
+                $row['subtasks'] = self::unchecked($row['subtasks']);
 
                 return [[$row, $done], PlannerItem::fromRow($done)];
             }
@@ -1009,7 +1011,7 @@ final class TaskRepository
             return [[$heir], $this->representative($heir, (string) $heir['date'])];
         }
 
-        [$row, $result] = $this->handOver($item, $content, $heir);
+        [$row, $heir, $result] = $this->handOver($item, $content, $heir);
 
         if ($row === null && $item->kind === ItemKind::Exception) {
             $row = $this->tombstone($item->task);
@@ -1021,17 +1023,29 @@ final class TaskRepository
     }
 
     /**
+     * The checklist as a new occurrence starts it: nothing checked.
+     *
+     * @param  list<Subtask>  $subtasks
+     * @return list<Subtask>
+     */
+    private static function unchecked(array $subtasks): array
+    {
+        return array_map(fn (array $subtask) => [...$subtask, 'done' => false], $subtasks);
+    }
+
+    /**
      * The row of an item that is done or in Someday as the exception of the new series `$heir` on its anchor, with
-     * `$content`, and the item that shows it. For any other item, no row: the heir's first occurrence stands for it.
+     * `$content`, the heir to write and the item that shows the row. That row keeps what is checked, so the heir starts
+     * with nothing checked. For any other item, no row: the heir's first occurrence stands for it.
      *
      * @param  TaskRecord  $content
      * @param  TaskRecord  $heir
-     * @return array{0: TaskRecord|null, 1: PlannerItem}
+     * @return array{0: TaskRecord|null, 1: TaskRecord, 2: PlannerItem}
      */
     private function handOver(PlannerItem $item, array $content, array $heir): array
     {
         if ($item->kind !== ItemKind::Exception || (! $item->task['done'] && $item->task['date'] !== null)) {
-            return [null, $this->representative($heir, (string) $heir['date'])];
+            return [null, $heir, $this->representative($heir, (string) $heir['date'])];
         }
 
         $row = [
@@ -1041,7 +1055,9 @@ final class TaskRepository
             'updated_at' => $this->nextTimestamp($item->task['updated_at']),
         ];
 
-        return [$row, PlannerItem::fromRow($row)];
+        $heir['subtasks'] = self::unchecked($heir['subtasks']);
+
+        return [$row, $heir, PlannerItem::fromRow($row)];
     }
 
     /**
